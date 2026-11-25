@@ -65,6 +65,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "qbe"
+version = "4.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c7a68eeaf824d0a6cf7acb46ce5015fc90dae1520126b18330957e65117d0107"
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -95,6 +101,7 @@ name = "rix"
 version = "0.1.0"
 dependencies = [
  "logos",
+ "qbe",
 ]
 
 [[package]]
