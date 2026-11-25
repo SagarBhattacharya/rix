@@ -1,0 +1,22 @@
+fn collatz_steps(start: Int) -> Int {
+  var n = start;
+  var steps = 0;
+
+  while n > 1 {
+    steps += 1;
+    if n % 2 == 0 {
+      n /= 2;
+      continue;
+    }
+    n = n * 3 + 1;
+    if steps > 1000 {
+      break;
+    }
+  }
+
+  steps
+}
+
+fn main() -> Int {
+  collatz_steps(27)
+}

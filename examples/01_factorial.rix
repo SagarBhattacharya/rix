@@ -1,0 +1,9 @@
+fn factorial(n: Int) -> Int {
+  if n <= 1 { 1 }
+  else { n * factorial(n - 1) }
+}
+
+fn main() -> Int {
+  final base = factorial(5);
+  base + 8
+}

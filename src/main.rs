@@ -1,158 +1,86 @@
+use std::env;
 use std::fs;
-use std::path::Path;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
 use rix::backend::codegen::emit_qbe;
 use rix::backend::lowerer::lower_program;
 use rix::parser::engine::Parser;
 
-const FACTORIAL_AND_FIB: &str = r#"
-fn factorial(n: Int) -> Int {
-    if n <= 1 {
-        1
-    } else {
-        n * factorial(n - 1)
-    }
+fn main() -> ExitCode {
+	let args: Vec<String> = env::args().collect();
+
+	match args.as_slice() {
+		[_, cmd, file_path] if cmd == "run" => match run_file(Path::new(file_path)) {
+			Ok(code) => ExitCode::from(code),
+			Err(err) => {
+				eprintln!("error: {err}");
+				ExitCode::FAILURE
+			}
+		},
+		_ => {
+			eprintln!("usage: rix run <file.rix>");
+			ExitCode::FAILURE
+		}
+	}
 }
 
-fn main() -> Int {
-    final base = factorial(5);
-    base + 8
-}
-"#;
+fn run_file(source_path: &Path) -> Result<u8, String> {
+	if source_path.extension().and_then(|s| s.to_str()) != Some("rix") {
+		return Err(format!(
+			"expected a `.rix` source file, got `{}`",
+			source_path.display()
+		));
+	}
 
-const COLLATZ_LOOP: &str = r#"
-fn collatz_steps(start: Int) -> Int {
-    var n = start;
-    var steps = 0;
+	let slug = source_path
+		.file_stem()
+		.and_then(|s| s.to_str())
+		.ok_or_else(|| format!("invalid file name `{}`", source_path.display()))?;
 
-    while n > 1 {
-        steps += 1;
-        if n % 2 == 0 {
-            n /= 2;
-            continue;
-        }
-        n = n * 3 + 1;
-        if steps > 1000 {
-            break;
-        }
-    }
+	let src = fs::read_to_string(source_path)
+		.map_err(|e| format!("failed to read `{}`: {e}", source_path.display()))?;
 
-    steps
-}
-
-fn main() -> Int {
-    collatz_steps(27)
-}
-"#;
-
-const SHORT_CIRCUIT_AND_SCOPES: &str = r#"
-fn is_valid_range(x: Int, lo: Int, hi: Int) -> Bool {
-    final above_lo = x >= lo && lo >= 0;
-    final out_of_bounds = x > hi || !above_lo;
-    !out_of_bounds
-}
-
-fn shadow_test(x: Int) -> Int {
-    var total = x;
-    {
-        final x = 100;
-        total += x;
-    }
-    total - x
-}
-
-fn main() -> Int {
-    if is_valid_range(15, 0, 20) {
-        shadow_test(42)
-    } else {
-        -1
-    }
-}
-"#;
-
-const EUCLID_GCD: &str = r#"
-fn gcd(a: Int, b: Int) -> Int {
-    var x = a;
-    var y = b;
-    while y != 0 {
-        final rem = x % y;
-        x = y;
-        y = rem;
-    }
-    x
-}
-
-fn main() -> Int {
-    gcd(48, 18)
-}
-"#;
-
-const EARLY_RETURN_BRANCHES: &str = r#"
-fn classify(n: Int) -> Int {
-    if n < 0 {
-        return -1;
-    } else {
-        if n == 0 {
-            return 0;
-        }
-    }
-    1
-}
-
-fn main() -> Int {
-    classify(-9) + classify(0) + classify(7) * 10
-}
-"#;
-
-const SAMPLES: &[(&str, &str, &str)] = &[
-	("01_factorial", "1. Recursion & Value-Producing If/Else", FACTORIAL_AND_FIB),
-	("02_collatz", "2. Mutable Slots, While, Break & Continue", COLLATZ_LOOP),
-	("03_short_circuit", "3. Short-Circuit &&/|| & Block Shadowing", SHORT_CIRCUIT_AND_SCOPES),
-	("04_euclid_gcd", "4. Euclid GCD & Multi-Function Module", EUCLID_GCD),
-	("05_early_return", "5. Early Returns Inside Branches", EARLY_RETURN_BRANCHES),
-];
-
-fn main() -> Result<(), String> {
 	let out_dir = Path::new("out");
 	fs::create_dir_all(out_dir).map_err(|e| format!("failed to create `out/`: {e}"))?;
 
-	let runtime_obj = out_dir.join("runtime.o");
-	run_cmd(
-		Command::new("cc")
-			.args(["-c", "runtime.c", "-o"])
-			.arg(&runtime_obj),
-		"compile runtime.c",
-	)?;
+	let runtime_obj = ensure_runtime_obj(out_dir)?;
+	let bin_path = compile_source(out_dir, &runtime_obj, slug, &src)?;
 
-	for &(slug, title, src) in SAMPLES {
-		println!("============================================================");
-		println!("{title}");
+	let status = Command::new(&bin_path)
+		.status()
+		.map_err(|e| format!("failed to run {}: {e}", bin_path.display()))?;
 
-		let bin_path = compile_sample(out_dir, &runtime_obj, slug, src)?;
-		let output = Command::new(&bin_path)
-			.output()
-			.map_err(|e| format!("failed to run {}: {e}", bin_path.display()))?;
-
-		if !output.status.success() {
-			return Err(format!(
-				"{} exited with status {}",
-				bin_path.display(),
-				output.status
-			));
-		}
-
-		print!("binary: {}  =>  {}", bin_path.display(), String::from_utf8_lossy(&output.stdout));
-	}
-
-	Ok(())
+	Ok(status.code().unwrap_or(1) as u8)
 }
 
-fn compile_sample(
+fn ensure_runtime_obj(out_dir: &Path) -> Result<PathBuf, String> {
+	let runtime_src = Path::new("runtime.c");
+	let runtime_obj = out_dir.join("runtime.o");
+
+	let needs_rebuild = match (fs::metadata(runtime_src), fs::metadata(&runtime_obj)) {
+		(Ok(src_meta), Ok(obj_meta)) => src_meta.modified().ok() > obj_meta.modified().ok(),
+		_ => true,
+	};
+
+	if needs_rebuild {
+		run_cmd(
+			Command::new("cc")
+				.args(["-c", "runtime.c", "-o"])
+				.arg(&runtime_obj),
+			"compile runtime.c",
+		)?;
+	}
+
+	Ok(runtime_obj)
+}
+
+fn compile_source(
 	out_dir: &Path,
 	runtime_obj: &Path,
 	slug: &str,
 	src: &str,
-) -> Result<std::path::PathBuf, String> {
+) -> Result<PathBuf, String> {
 	let mut parser = Parser::from_source(src);
 	let program = parser.parse_program();
 	if !parser.errors.is_empty() {

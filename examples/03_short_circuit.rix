@@ -1,0 +1,22 @@
+fn is_valid_range(x: Int, lo: Int, hi: Int) -> Bool {
+  final above_lo = x >= lo && lo >= 0;
+  final out_of_bounds = x > hi || !above_lo;
+  !out_of_bounds
+}
+
+fn shadow_test(x: Int) -> Int {
+  var total = x;
+  {
+    final x = 100;
+    total += x;
+  }
+  total - x
+}
+
+fn main() -> Int {
+  if is_valid_range(15, 0, 20) {
+    shadow_test(42)
+  } else {
+    -1
+  }
+}
