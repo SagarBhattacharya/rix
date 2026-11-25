@@ -7,6 +7,13 @@ use crate::ast::{Program, Span};
 use crate::lexer::Token;
 use logos::Logos;
 
+pub(crate) enum Literal {
+	Int(i64),
+	Float(f64),
+	Bool(bool),
+	Str(String),
+}
+
 #[derive(Debug, Clone)]
 pub struct SpannedToken {
 	pub kind: Token,
@@ -19,6 +26,7 @@ pub struct ParseError {
 	pub span: Span,
 }
 
+#[derive(Debug)]
 pub struct Parser<'src> {
 	pub(crate) src: &'src str,
 	tokens: Vec<SpannedToken>,
@@ -161,6 +169,49 @@ impl<'src> Parser<'src> {
 			}
 		}
 	}
+
+	/// Attempts to consume a primitive literal without emitting an error on mismatch.
+	pub(crate) fn try_parse_literal(&mut self) -> Option<(Literal, Span)> {
+		let lit = match self.curr() {
+			Token::Int(v) => Literal::Int(v),
+			Token::Float(v) => Literal::Float(v),
+			Token::True => Literal::Bool(true),
+			Token::False => Literal::Bool(false),
+			Token::Str => {
+				let raw = self.slice(&self.span());
+				Literal::Str(unescape_literal(&raw[1..raw.len() - 1]))
+			}
+			_ => return None,
+		};
+		let tok = self.bump();
+		Some((lit, tok.span))
+	}
+}
+
+pub(crate) fn unescape_literal(s: &str) -> String {
+	let mut out = String::with_capacity(s.len());
+	let mut chars = s.chars();
+	while let Some(c) = chars.next() {
+		if c == '\\' {
+			match chars.next() {
+				Some('n') => out.push('\n'),
+				Some('r') => out.push('\r'),
+				Some('t') => out.push('\t'),
+				Some('\\') => out.push('\\'),
+				Some('"') => out.push('"'),
+				Some('$') => out.push('$'),
+				Some('0') => out.push('\0'),
+				Some(other) => {
+					out.push('\\');
+					out.push(other);
+				}
+				None => out.push('\\'),
+			}
+		} else {
+			out.push(c);
+		}
+	}
+	out
 }
 
 #[cfg(test)]
