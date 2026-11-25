@@ -1,0 +1,123 @@
+(* =========================================================================
+   rix v1 Complete Grammar (EBNF)
+   ========================================================================= *)
+
+Program       = { Item } EOF ;
+
+(* --- Top-Level Declarations --- *)
+Item          = FnDecl
+              | StructDecl
+              | EnumDecl
+              | TraitDecl
+              | ImplBlock ;
+
+FnDecl        = "fn" IDENT "(" [ ParamList ] ")" [ "->" Type ] Block ;
+ParamList     = Param { "," Param } [ "," ] ;
+Param         = "self"
+              | IDENT [ ":" Type ] ;
+
+StructDecl    = "struct" IDENT "{" [ FieldList ] "}" ;
+FieldList     = Field { "," Field } [ "," ] ;
+Field         = IDENT ":" Type ;
+
+EnumDecl      = "enum" IDENT "{" [ VariantList ] "}" ;
+VariantList   = Variant { "," Variant } [ "," ] ;
+Variant       = IDENT [ "(" TypeList ")" | "{" FieldList "}" ] ;
+TypeList      = Type { "," Type } [ "," ] ;
+
+TraitDecl     = "trait" IDENT "{" { FnSig } "}" ;
+FnSig         = "fn" IDENT "(" [ ParamList ] ")" [ "->" Type ] [ ";" ] ;
+
+ImplBlock     = "impl" IDENT "for" IDENT "{" { FnDecl } "}" ;
+
+(* Optional gradual-typing annotations *)
+Type          = IDENT [ "[" TypeList "]" ] ;
+
+(* --- Blocks & Statements --- *)
+Block         = "{" { Stmt } [ Expr ] "}" ;
+
+Stmt          = VarDecl
+              | AssignStmt
+              | WhileStmt
+              | ForStmt
+              | ReturnStmt
+              | BreakStmt
+              | ContinueStmt
+              | ExprStmt ;
+
+VarDecl       = ( "var" | "final" ) IDENT [ ":" Type ] "=" Expr [ ";" ] ;
+AssignStmt    = PostfixExpr AssignOp Expr [ ";" ] ;
+AssignOp      = "=" | "+=" | "-=" | "*=" | "/=" ;
+
+WhileStmt     = "while" ExprNoStruct Block ;
+ForStmt       = "for" IDENT "in" ExprNoStruct Block ;
+ReturnStmt    = "return" [ Expr ] [ ";" ] ;
+BreakStmt     = "break" [ ";" ] ;
+ContinueStmt  = "continue" [ ";" ] ;
+
+(* Block expressions (if/match) do not need a trailing semicolon;
+   all other expression statements take an optional or required ';' *)
+ExprStmt      = BlockExpr [ ";" ]
+              | Expr ";" ;
+
+(* --- Expressions (Ordered Lowest to Highest Precedence) --- *)
+Expr          = LogicalOr ;
+ExprNoStruct  = Expr ; (* Parsed with allow_struct_init = false *)
+
+LogicalOr     = LogicalAnd { "||" LogicalAnd } ;
+LogicalAnd    = Equality   { "&&" Equality } ;
+Equality      = Comparison { ( "==" | "!=" ) Comparison } ;
+Comparison    = Term       { ( "<" | "<=" | ">" | ">=" ) Term } ;
+Term          = Factor     { ( "+" | "-" ) Factor } ;
+Factor        = Unary      { ( "*" | "/" | "%" ) Unary } ;
+
+Unary         = ( "!" | "-" | "move" ) Unary
+              | TryExpr ;
+
+TryExpr       = PostfixExpr { "?" } ;
+
+PostfixExpr   = Primary { CallSuffix | FieldSuffix | IndexSuffix } ;
+CallSuffix    = "(" [ ArgList ] ")" ;
+FieldSuffix   = "." IDENT ;
+IndexSuffix   = "[" Expr "]" ;
+ArgList       = Expr { "," Expr } [ "," ] ;
+
+Primary       = INT
+              | FLOAT
+              | BOOL
+              | StringLit
+              | ListLit
+              | BlockExpr
+              | StructInit
+              | EnumInit
+              | IDENT
+              | "(" Expr ")" ;
+
+BlockExpr     = IfExpr | MatchExpr | Block ;
+
+IfExpr        = "if" ExprNoStruct Block [ "else" ( IfExpr | Block ) ] ;
+
+MatchExpr     = "match" ExprNoStruct "{" [ MatchArm { "," MatchArm } [ "," ] ] "}" ;
+MatchArm      = Pattern "=>" ( Block | Expr ) ;
+
+(* --- Patterns --- *)
+Pattern       = "_"
+              | INT | FLOAT | BOOL | STR
+              | IDENT "::" IDENT [ "(" PatternList ")" | "{" FieldPatList "}" ]
+              | IDENT "{" [ FieldPatList ] "}"
+              | IDENT ;
+
+PatternList   = Pattern { "," Pattern } [ "," ] ;
+FieldPatList  = FieldPat { "," FieldPat } [ "," ] ;
+FieldPat      = IDENT [ ":" Pattern ] ;
+
+(* --- Composites & String Interpolation --- *)
+StructInit    = IDENT "{" [ FieldInitList ] "}" ;   (* Active only when allow_struct_init = true *)
+FieldInitList = FieldInit { "," FieldInit } [ "," ] ;
+FieldInit     = IDENT ":" Expr ;
+
+EnumInit      = IDENT "::" IDENT [ "(" [ ArgList ] ")" | "{" [ FieldInitList ] "}" ] ;
+
+ListLit       = "[" [ ArgList ] "]" ;
+
+StringLit     = '"' { StrText | "$" IDENT | "${" Expr "}" } '"' ;
