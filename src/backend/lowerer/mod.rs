@@ -1,6 +1,7 @@
 mod function;
 mod block_builder;
 
+use indexmap::IndexSet;
 use crate::ast::{ItemKind, Program, Span};
 use crate::backend::ir::IrModule;
 use crate::backend::lowerer::function::FnLowerer;
@@ -24,7 +25,7 @@ impl ModuleLowerer {
 		Self {
 			module: IrModule {
 				functions: Vec::new(),
-				string_literals: Vec::new(),
+				string_literals: IndexSet::new(),
 			},
 		}
 	}
@@ -56,11 +57,7 @@ impl ModuleLowerer {
 
 	#[allow(dead_code)]
 	pub(super) fn intern_string(&mut self, value: String) -> usize {
-		if let Some(idx) = self.module.string_literals.iter().position(|s| s == &value) {
-			return idx;
-		}
-		let idx = self.module.string_literals.len();
-		self.module.string_literals.push(value);
+		let (idx, _) = self.module.string_literals.insert_full(value);
 		idx
 	}
 }

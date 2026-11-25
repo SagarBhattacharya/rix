@@ -1,5 +1,7 @@
 mod display;
 
+use indexmap::IndexSet;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ValueId(pub u32);
 
@@ -29,7 +31,7 @@ pub mod tag {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IrModule {
 	pub functions: Vec<IrFunction>,
-	pub string_literals: Vec<String>,
+	pub string_literals: IndexSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

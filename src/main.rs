@@ -1,60 +1,126 @@
-use std::env;
 use std::fs;
+use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+use ariadne::{Color, Label, Report, ReportKind, Source};
+use clap::{Parser as CliParser, Subcommand};
+use thiserror::Error;
+
 use rix::backend::codegen::emit_qbe;
-use rix::backend::lowerer::lower_program;
-use rix::parser::engine::Parser;
+use rix::backend::lowerer::{lower_program, LowerError};
+use rix::parser::engine::{ParseError, Parser};
+
+#[derive(CliParser)]
+#[command(name = "rix", about = "The rix programming language compiler")]
+struct Cli {
+	#[command(subcommand)]
+	command: Commands,
+}
+
+#[derive(Subcommand)]
+enum Commands {
+	/// Compile and execute a `.rix` source file
+	Run {
+		/// Path to the `.rix` source file
+		file: PathBuf,
+		/// Print lowered SSA IR before QBE codegen
+		#[arg(long)]
+		emit_ir: bool,
+		/// Print generated QBE IL (.ssa)
+		#[arg(long)]
+		emit_ssa: bool,
+	},
+}
+
+#[derive(Debug, Error)]
+enum CompileError {
+	#[error("expected a `.rix` source file, got `{}`", .0.display())]
+	InvalidExtension(PathBuf),
+
+	#[error("invalid file name `{}`", .0.display())]
+	InvalidFileName(PathBuf),
+
+	#[error("I/O error on `{path}`: {source}")]
+	Io {
+		path: PathBuf,
+		#[source]
+		source: io::Error,
+	},
+
+	#[error("compilation aborted due to {0} parse error(s)")]
+	ParseFailed(usize),
+
+	#[error("lowering failed")]
+	LowerFailed,
+
+	#[error("`{step}` failed:\n{stderr}")]
+	ToolFailed { step: String, stderr: String },
+}
 
 fn main() -> ExitCode {
-	let args: Vec<String> = env::args().collect();
+	let cli = Cli::parse();
 
-	match args.as_slice() {
-		[_, cmd, file_path] if cmd == "run" => match run_file(Path::new(file_path)) {
+	match cli.command {
+		Commands::Run {
+			file,
+			emit_ir,
+			emit_ssa,
+		} => match run_file(&file, emit_ir, emit_ssa) {
 			Ok(code) => ExitCode::from(code),
 			Err(err) => {
 				eprintln!("error: {err}");
 				ExitCode::FAILURE
 			}
 		},
-		_ => {
-			eprintln!("usage: rix run <file.rix>");
-			ExitCode::FAILURE
-		}
 	}
 }
 
-fn run_file(source_path: &Path) -> Result<u8, String> {
+fn run_file(source_path: &Path, emit_ir: bool, emit_ssa: bool) -> Result<u8, CompileError> {
 	if source_path.extension().and_then(|s| s.to_str()) != Some("rix") {
-		return Err(format!(
-			"expected a `.rix` source file, got `{}`",
-			source_path.display()
-		));
+		return Err(CompileError::InvalidExtension(source_path.to_path_buf()));
 	}
 
 	let slug = source_path
 		.file_stem()
 		.and_then(|s| s.to_str())
-		.ok_or_else(|| format!("invalid file name `{}`", source_path.display()))?;
+		.ok_or_else(|| CompileError::InvalidFileName(source_path.to_path_buf()))?;
 
-	let src = fs::read_to_string(source_path)
-		.map_err(|e| format!("failed to read `{}`: {e}", source_path.display()))?;
+	let src = fs::read_to_string(source_path).map_err(|source| CompileError::Io {
+		path: source_path.to_path_buf(),
+		source,
+	})?;
 
 	let out_dir = Path::new("out");
-	fs::create_dir_all(out_dir).map_err(|e| format!("failed to create `out/`: {e}"))?;
+	fs::create_dir_all(out_dir).map_err(|source| CompileError::Io {
+		path: out_dir.to_path_buf(),
+		source,
+	})?;
 
 	let runtime_obj = ensure_runtime_obj(out_dir)?;
-	let bin_path = compile_source(out_dir, &runtime_obj, slug, &src)?;
+	let filename = source_path.to_string_lossy();
+	let bin_path = compile_source(
+		out_dir,
+		&runtime_obj,
+		&filename,
+		slug,
+		&src,
+		emit_ir,
+		emit_ssa,
+	)?;
 
 	let status = Command::new(&bin_path)
 		.status()
-		.map_err(|e| format!("failed to run {}: {e}", bin_path.display()))?;
+		.map_err(|source| CompileError::Io {
+			path: bin_path.clone(),
+			source,
+		})?;
 
 	Ok(status.code().unwrap_or(1) as u8)
 }
 
-fn ensure_runtime_obj(out_dir: &Path) -> Result<PathBuf, String> {
+fn ensure_runtime_obj(out_dir: &Path) -> Result<PathBuf, CompileError> {
 	let runtime_src = Path::new("runtime.c");
 	let runtime_obj = out_dir.join("runtime.o");
 
@@ -78,30 +144,41 @@ fn ensure_runtime_obj(out_dir: &Path) -> Result<PathBuf, String> {
 fn compile_source(
 	out_dir: &Path,
 	runtime_obj: &Path,
+	filename: &str,
 	slug: &str,
 	src: &str,
-) -> Result<PathBuf, String> {
+	emit_ir: bool,
+	emit_ssa: bool,
+) -> Result<PathBuf, CompileError> {
 	let mut parser = Parser::from_source(src);
 	let program = parser.parse_program();
 	if !parser.errors.is_empty() {
-		let msgs: Vec<String> = parser
-			.errors
-			.iter()
-			.map(|e| format!("{:?}: {}", e.span, e.message))
-			.collect();
-		return Err(format!("parse errors in {slug}:\n{}", msgs.join("\n")));
+		render_parse_errors(filename, src, &parser.errors);
+		return Err(CompileError::ParseFailed(parser.errors.len()));
 	}
 
-	let ir_module = lower_program(&program)
-		.map_err(|e| format!("lower error in {slug} at {:?}: {}", e.span, e.message))?;
+	let ir_module = lower_program(&program).map_err(|err| {
+		render_lower_error(filename, src, &err);
+		CompileError::LowerFailed
+	})?;
+
+	if emit_ir {
+		println!("=== Core SSA IR ({slug}) ===\n{ir_module}");
+	}
+
 	let qbe_il = emit_qbe(&ir_module);
+	if emit_ssa {
+		println!("=== QBE IL ({slug}.ssa) ===\n{qbe_il}");
+	}
 
 	let ssa_path = out_dir.join(format!("{slug}.ssa"));
 	let asm_path = out_dir.join(format!("{slug}.s"));
 	let bin_path = out_dir.join(slug);
 
-	fs::write(&ssa_path, qbe_il)
-		.map_err(|e| format!("failed to write {}: {e}", ssa_path.display()))?;
+	fs::write(&ssa_path, qbe_il).map_err(|source| CompileError::Io {
+		path: ssa_path.clone(),
+		source,
+	})?;
 
 	run_cmd(
 		Command::new("qbe").arg("-o").arg(&asm_path).arg(&ssa_path),
@@ -120,14 +197,47 @@ fn compile_source(
 	Ok(bin_path)
 }
 
-fn run_cmd(cmd: &mut Command, step: &str) -> Result<(), String> {
-	let output = cmd
-		.output()
-		.map_err(|e| format!("failed to spawn `{step}`: {e}"))?;
+fn render_parse_errors(filename: &str, src: &str, errors: &[ParseError]) {
+	for err in errors {
+		let range = (err.span.start as usize)..(err.span.end as usize);
+		build_report(filename, range, &err.message, src);
+	}
+}
+
+fn render_lower_error(filename: &str, src: &str, err: &LowerError) {
+	let range = (err.span.start as usize)..(err.span.end as usize);
+	build_report(filename, range, &err.message, src);
+}
+
+fn build_report(
+	filename: &str, 
+	range: Range<usize>, 
+	err_message: &str, 
+	src: &str
+) {
+	Report::build(ReportKind::Error, (filename, range.clone()))
+		.with_message(err_message)
+		.with_label(
+			Label::new((filename, range))
+				.with_message(err_message)
+				.with_color(Color::Red),
+		)
+		.finish()
+		.eprint((filename, Source::from(src)))
+		.ok();
+}
+
+fn run_cmd(cmd: &mut Command, step: &str) -> Result<(), CompileError> {
+	let output = cmd.output().map_err(|source| CompileError::Io {
+		path: PathBuf::from(step),
+		source,
+	})?;
 
 	if !output.status.success() {
-		let stderr = String::from_utf8_lossy(&output.stderr);
-		return Err(format!("`{step}` failed:\n{stderr}"));
+		return Err(CompileError::ToolFailed {
+			step: step.to_string(),
+			stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+		});
 	}
 	Ok(())
 }
