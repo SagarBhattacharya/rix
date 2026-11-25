@@ -14,6 +14,35 @@ pub(crate) enum Literal {
 	Str(String),
 }
 
+pub(crate) enum IdentHead<T, F> {
+	Plain {
+		name: String,
+		span: Span,
+	},
+	Struct {
+		name: String,
+		fields: Vec<F>,
+		end: usize,
+	},
+	EnumUnit {
+		enum_name: String,
+		variant: String,
+		end: usize,
+	},
+	EnumTuple {
+		enum_name: String,
+		variant: String,
+		items: Vec<T>,
+		end: usize,
+	},
+	EnumStruct {
+		enum_name: String,
+		variant: String,
+		fields: Vec<F>,
+		end: usize,
+	},
+}
+
 #[derive(Debug, Clone)]
 pub struct SpannedToken {
 	pub kind: Token,
@@ -185,6 +214,85 @@ impl<'src> Parser<'src> {
 		};
 		let tok = self.bump();
 		Some((lit, tok.span))
+	}
+
+	/// Parses comma-separated items with optional trailing comma until `terminator`,
+	/// consuming `terminator` and returning `(items, end_byte_offset)`.
+	pub(crate) fn parse_delimited<T, F>(
+		&mut self,
+		terminator: Token,
+		close_msg: &str,
+		mut parse_item: F,
+	) -> Result<(Vec<T>, usize), ()>
+	where
+		F: FnMut(&mut Self) -> Result<T, ()>,
+	{
+		let mut items = Vec::new();
+		if !self.at(terminator) {
+			loop {
+				items.push(parse_item(self)?);
+				if !self.eat(Token::Comma) || self.at(terminator) {
+					break;
+				}
+			}
+		}
+		let close = self.expect(terminator, close_msg)?;
+		Ok((items, close.span.end))
+	}
+
+	/// Parses `Ident`, `Ident { ... }`, `Ident::Variant`, `Ident::Variant(...)`,
+	/// or `Ident::Variant { ... }` for both patterns and expressions.
+	pub(crate) fn parse_ident_head<T, F, PT, PF>(
+		&mut self,
+		allow_struct: bool,
+		parse_item: PT,
+		parse_field: PF,
+	) -> Result<IdentHead<T, F>, ()>
+	where
+		PT: FnMut(&mut Self) -> Result<T, ()>,
+		PF: FnMut(&mut Self) -> Result<F, ()>,
+	{
+		let (name, span) = self.expect_ident("expected identifier")?;
+
+		if self.eat(Token::ColonColon) {
+			let (variant, var_span) = self.expect_ident("expected variant name after `::`")?;
+
+			if self.eat(Token::LParen) {
+				let (items, end) =
+					self.parse_delimited(Token::RParen, "expected `)` after arguments", parse_item)?;
+				return Ok(IdentHead::EnumTuple {
+					enum_name: name,
+					variant,
+					items,
+					end,
+				});
+			}
+
+			if self.eat(Token::LBrace) {
+				let (fields, end) =
+					self.parse_delimited(Token::RBrace, "expected `}` after fields", parse_field)?;
+				return Ok(IdentHead::EnumStruct {
+					enum_name: name,
+					variant,
+					fields,
+					end,
+				});
+			}
+
+			return Ok(IdentHead::EnumUnit {
+				enum_name: name,
+				variant,
+				end: var_span.end,
+			});
+		}
+
+		if allow_struct && self.eat(Token::LBrace) {
+			let (fields, end) =
+				self.parse_delimited(Token::RBrace, "expected `}` after struct fields", parse_field)?;
+			return Ok(IdentHead::Struct { name, fields, end });
+		}
+
+		Ok(IdentHead::Plain { name, span })
 	}
 }
 

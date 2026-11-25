@@ -1,6 +1,6 @@
 use crate::ast::{EnumPatternPayload, FieldPattern, Pattern, PatternKind};
 use crate::lexer::Token;
-use crate::parser::{Literal, Parser};
+use crate::parser::{IdentHead, Literal, Parser};
 
 impl<'src> Parser<'src> {
 	pub(crate) fn parse_pattern(&mut self) -> Result<Pattern, ()> {
@@ -49,72 +49,58 @@ impl<'src> Parser<'src> {
 				}
 			}
 
-			Token::Ident => {
-				let (name, name_span) = self.expect_ident("expected identifier in pattern")?;
-
-				// Enum::Variant(...) | Enum::Variant { ... } | Enum::Variant
-				if self.eat(Token::ColonColon) {
-					let (variant, var_span) =
-						self.expect_ident("expected variant name after `::`")?;
-
-					if self.eat(Token::LParen) {
-						let mut sub_pats = Vec::new();
-						if !self.at(Token::RParen) {
-							loop {
-								sub_pats.push(self.parse_pattern()?);
-								if !self.eat(Token::Comma) || self.at(Token::RParen) {
-									break;
-								}
-							}
-						}
-						let end_tok = self.expect(Token::RParen, "expected `)` after variant pattern")?;
-						return Ok(Pattern {
-							kind: PatternKind::Enum {
-								enum_name: name,
-								variant,
-								payload: EnumPatternPayload::Tuple(sub_pats),
-							},
-							span: start..end_tok.span.end,
-						});
-					}
-
-					if self.eat(Token::LBrace) {
-						let (fields, end) = self.parse_field_patterns()?;
-						return Ok(Pattern {
-							kind: PatternKind::Enum {
-								enum_name: name,
-								variant,
-								payload: EnumPatternPayload::Struct(fields),
-							},
-							span: start..end,
-						});
-					}
-
-					return Ok(Pattern {
-						kind: PatternKind::Enum {
-							enum_name: name,
-							variant,
-							payload: EnumPatternPayload::Unit,
-						},
-						span: start..var_span.end,
-					});
-				}
-
-				// Struct { x, y: 0 }
-				if self.eat(Token::LBrace) {
-					let (fields, end) = self.parse_field_patterns()?;
-					return Ok(Pattern {
-						kind: PatternKind::Struct { name, fields },
-						span: start..end,
-					});
-				}
-
-				// Variable binding: `x`
-				Ok(Pattern {
+			Token::Ident => match self.parse_ident_head(
+				true,
+				Self::parse_pattern,
+				Self::parse_field_pattern,
+			)? {
+				IdentHead::Plain { name, span } => Ok(Pattern {
 					kind: PatternKind::Ident(name),
-					span: name_span,
-				})
-			}
+					span,
+				}),
+				IdentHead::Struct { name, fields, end } => Ok(Pattern {
+					kind: PatternKind::Struct { name, fields },
+					span: start..end,
+				}),
+				IdentHead::EnumUnit {
+					enum_name,
+					variant,
+					end,
+				} => Ok(Pattern {
+					kind: PatternKind::Enum {
+						enum_name,
+						variant,
+						payload: EnumPatternPayload::Unit,
+					},
+					span: start..end,
+				}),
+				IdentHead::EnumTuple {
+					enum_name,
+					variant,
+					items,
+					end,
+				} => Ok(Pattern {
+					kind: PatternKind::Enum {
+						enum_name,
+						variant,
+						payload: EnumPatternPayload::Tuple(items),
+					},
+					span: start..end,
+				}),
+				IdentHead::EnumStruct {
+					enum_name,
+					variant,
+					fields,
+					end,
+				} => Ok(Pattern {
+					kind: PatternKind::Enum {
+						enum_name,
+						variant,
+						payload: EnumPatternPayload::Struct(fields),
+					},
+					span: start..end,
+				}),
+			},
 
 			_ => {
 				self.error_here("expected pattern");
@@ -123,36 +109,21 @@ impl<'src> Parser<'src> {
 		}
 	}
 
-	fn parse_field_patterns(&mut self) -> Result<(Vec<FieldPattern>, usize), ()> {
-		let mut fields = Vec::new();
+	fn parse_field_pattern(&mut self) -> Result<FieldPattern, ()> {
+		let (name, name_span) = self.expect_ident("expected field name in pattern")?;
+		let (pattern, end) = if self.eat(Token::Colon) {
+			let pat = self.parse_pattern()?;
+			let end = pat.span.end;
+			(Some(pat), end)
+		} else {
+			(None, name_span.end)
+		};
 
-		if !self.at(Token::RBrace) {
-			loop {
-				let (field_name, field_span) =
-					self.expect_ident("expected field name in pattern")?;
-
-				let (pattern, end) = if self.eat(Token::Colon) {
-					let pat = self.parse_pattern()?;
-					let end = pat.span.end;
-					(Some(pat), end)
-				} else {
-					(None, field_span.end)
-				};
-
-				fields.push(FieldPattern {
-					name: field_name,
-					pattern,
-					span: field_span.start..end,
-				});
-
-				if !self.eat(Token::Comma) || self.at(Token::RBrace) {
-					break;
-				}
-			}
-		}
-
-		let end_tok = self.expect(Token::RBrace, "expected `}` after field patterns")?;
-		Ok((fields, end_tok.span.end))
+		Ok(FieldPattern {
+			name,
+			pattern,
+			span: name_span.start..end,
+		})
 	}
 }
 
