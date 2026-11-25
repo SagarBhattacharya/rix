@@ -1,0 +1,129 @@
+use crate::ast::{AssignOp, EnumPatternPayload, ItemKind, PatternKind, Program, StmtKind};
+use crate::parser::engine::{ParseError, Parser};
+
+fn parse_program_ok(src: &str) -> Program {
+	let mut parser = Parser::from_source(src);
+	let prog = parser.parse_program();
+	assert!(parser.errors.is_empty(), "unexpected errors: {:?}", parser.errors);
+	prog
+}
+
+fn parse_program_err(src: &str) -> (Program, Vec<ParseError>) {
+	let mut parser = Parser::from_source(src);
+	let prog = parser.parse_program();
+	assert!(!parser.errors.is_empty(), "expected parse errors");
+	(prog, parser.errors)
+}
+
+#[test]
+fn distinguishes_statements_from_block_tail_expr() {
+	let prog = parse_program_ok(
+		r#"
+			fn compute(items: List[Int]) -> Int {
+				var total: Int = 0;
+				for item in items {
+					total += item;
+				}
+				while total < 100 {
+					if total > 50 { break; }
+					total *= 2;
+				}
+				total + 1
+			}
+		"#,
+	);
+
+	let ItemKind::Fn(f) = &prog.items[0].kind else {
+		panic!("expected fn item");
+	};
+	assert_eq!(f.body.stmts.len(), 3);
+	assert!(f.body.tail_expr.is_some());
+}
+
+#[test]
+fn validates_assignment_lvalues() {
+	let ok = parse_program_ok(
+		r#"
+			fn mutate(req: Request, arr: List[Int]) {
+				req.path = "/api";
+				arr[0] += 1;
+			}
+		"#,
+	);
+	let ItemKind::Fn(f) = &ok.items[0].kind else {
+		panic!("expected fn item");
+	};
+	assert!(matches!(
+		f.body.stmts[0].kind,
+		StmtKind::Assign {
+			op: AssignOp::Assign,
+			..
+		}
+	));
+
+	let (_, errors) = parse_program_err("fn bad() { get_req() = 1; 1 + 2 = 3; }");
+	assert_eq!(errors.len(), 2);
+	assert!(errors[0].message.contains("invalid assignment target"));
+	assert!(errors[1].message.contains("invalid assignment target"));
+}
+
+#[test]
+fn parses_nested_patterns_with_negative_literals_and_field_punning() {
+	let mut parser = Parser::from_source(
+		r#"Event::Request { method: Method::Post, body: Payload::Bytes(raw), retries: -1, ok }"#,
+	);
+	let pat = parser.parse_pattern().expect("expected valid pattern");
+	assert!(parser.errors.is_empty());
+
+	let PatternKind::Enum {
+		enum_name,
+		variant,
+		payload: EnumPatternPayload::Struct(fields),
+	} = pat.kind
+	else {
+		panic!("expected enum struct pattern");
+	};
+	assert_eq!((enum_name.as_str(), variant.as_str()), ("Event", "Request"));
+	assert_eq!(fields.len(), 4);
+	assert!(matches!(
+		fields[2].pattern.as_ref().unwrap().kind,
+		PatternKind::Int(-1)
+	));
+	assert!(fields[3].pattern.is_none());
+}
+
+#[test]
+fn recovers_across_trait_methods_impl_bodies_and_items() {
+	let (prog, errors) = parse_program_err(
+		r#"
+			trait Service {
+				fn broken_sig(self, x: );
+				fn valid_sig(self) -> Int;
+			}
+	
+			impl Service for App {
+				fn broken_body(self) {
+					var a = 10
+					final b: Int = 20;
+				}
+				fn valid_body(self) -> Int { 42 }
+			}
+	
+			fn after_recovery() -> Bool { true }
+		"#,
+	);
+
+	assert_eq!(errors.len(), 2);
+	assert_eq!(prog.items.len(), 3);
+
+	let ItemKind::Trait(t) = &prog.items[0].kind else {
+		panic!("expected trait");
+	};
+	assert_eq!(t.methods.len(), 1);
+	assert_eq!(t.methods[0].name, "valid_sig");
+
+	let ItemKind::Impl(imp) = &prog.items[1].kind else {
+		panic!("expected impl");
+	};
+	assert_eq!(imp.methods.len(), 2);
+}

@@ -1,0 +1,204 @@
+use crate::ast::{
+	EnumDecl, FieldDef, ImplBlock, Item, ItemKind, 
+	Program, Span, StructDecl, TraitDecl,
+	VariantDef, VariantKind,
+};
+use crate::lexer::Token;
+use crate::parser::engine::recovery::{ITEM_RECOVERY, MEMBER_RECOVERY};
+use crate::parser::engine::Parser;
+
+impl<'src> Parser<'src> {
+	/// `Program = { Item } EOF ;`
+	pub fn parse_program(&mut self) -> Program {
+		let mut items = Vec::new();
+		while !self.at(Token::Eof) {
+			items.push(self.parse_item());
+		}
+		Program { items }
+	}
+
+	/// `Item = FnDecl | StructDecl | EnumDecl | TraitDecl | ImplBlock ;`
+	fn parse_item(&mut self) -> Item {
+		let start_pos = self.pos;
+		let start = self.span().start;
+
+		let res = match self.curr() {
+			Token::Fn => self.parse_fn_decl().map(|f| Item {
+				span: f.span,
+				kind: ItemKind::Fn(f),
+			}),
+			Token::Struct => self.parse_struct_decl().map(|s| Item {
+				span: s.span,
+				kind: ItemKind::Struct(s),
+			}),
+			Token::Enum => self.parse_enum_decl().map(|e| Item {
+				span: e.span,
+				kind: ItemKind::Enum(e),
+			}),
+			Token::Trait => self.parse_trait_decl().map(|t| Item {
+				span: t.span,
+				kind: ItemKind::Trait(t),
+			}),
+			Token::Impl => self.parse_impl_block().map(|i| Item {
+				span: i.span,
+				kind: ItemKind::Impl(i),
+			}),
+			_ => {
+				self.error_here(
+					"expected top-level declaration (`fn`, `struct`, `enum`, `trait`, or `impl`)",
+				);
+				Err(())
+			}
+		};
+
+		res.unwrap_or_else(|()| {
+			self.recover_from(start_pos, ITEM_RECOVERY, false);
+			Item {
+				kind: ItemKind::Error,
+				span: Span::new(start, self.prev_span().end.max(start)),
+			}
+		})
+	}
+
+	/// `StructDecl = "struct" IDENT "{" [ FieldList ] "}" ;`
+	fn parse_struct_decl(&mut self) -> Result<StructDecl, ()> {
+		let start = self.expect(Token::Struct, "expected `struct`")?.span.start;
+		let (name, _) = self.expect_ident("expected struct name")?;
+		self.expect(Token::LBrace, "expected `{` after struct name")?;
+		let (fields, end) = self.parse_delimited(
+			Token::RBrace,
+			"expected `}` after struct fields",
+			Self::parse_field_def,
+		)?;
+
+		Ok(StructDecl {
+			name,
+			fields,
+			span: Span::new(start, end),
+		})
+	}
+
+	/// `FieldDef = IDENT ":" Type ;`
+	fn parse_field_def(&mut self) -> Result<FieldDef, ()> {
+		let (name, name_span) = self.expect_ident("expected field name")?;
+		self.expect(Token::Colon, "expected `:` after field name")?;
+		let type_ann = self.parse_type_ann()?;
+		let span = name_span.merge(type_ann.span);
+		Ok(FieldDef {
+			name,
+			type_ann,
+			span,
+		})
+	}
+
+	/// `EnumDecl = "enum" IDENT "{" [ VariantList ] "}" ;`
+	fn parse_enum_decl(&mut self) -> Result<EnumDecl, ()> {
+		let start = self.expect(Token::Enum, "expected `enum`")?.span.start;
+		let (name, _) = self.expect_ident("expected enum name")?;
+		self.expect(Token::LBrace, "expected `{` after enum name")?;
+		let (variants, end) = self.parse_delimited(
+			Token::RBrace,
+			"expected `}` after enum variants",
+			Self::parse_variant_def,
+		)?;
+
+		Ok(EnumDecl {
+			name,
+			variants,
+			span: Span::new(start, end),
+		})
+	}
+
+	/// `VariantDef = IDENT [ "(" [ TypeList ] ")" | "{" [ FieldList ] "}" ] ;`
+	fn parse_variant_def(&mut self) -> Result<VariantDef, ()> {
+		let (name, name_span) = self.expect_ident("expected variant name")?;
+
+		if self.eat(Token::LParen) {
+			let (types, end) = self.parse_delimited(
+				Token::RParen,
+				"expected `)` after variant types",
+				Self::parse_type_ann,
+			)?;
+			return Ok(VariantDef {
+				name,
+				kind: VariantKind::Tuple(types),
+				span: Span::new(name_span.start, end),
+			});
+		}
+
+		if self.eat(Token::LBrace) {
+			let (fields, end) = self.parse_delimited(
+				Token::RBrace,
+				"expected `}` after variant fields",
+				Self::parse_field_def,
+			)?;
+			return Ok(VariantDef {
+				name,
+				kind: VariantKind::Struct(fields),
+				span: Span::new(name_span.start, end),
+			});
+		}
+
+		Ok(VariantDef {
+			name,
+			kind: VariantKind::Unit,
+			span: name_span,
+		})
+	}
+
+	/// `TraitDecl = "trait" IDENT "{" { FnSig } "}" ;`
+	fn parse_trait_decl(&mut self) -> Result<TraitDecl, ()> {
+		let start = self.expect(Token::Trait, "expected `trait`")?.span;
+		let (name, _) = self.expect_ident("expected trait name")?;
+		self.expect(Token::LBrace, "expected `{` after trait name")?;
+
+		let (methods, close) =
+			self.parse_member_list(true, "expected `}` after trait methods", Self::parse_fn_sig)?;
+
+		Ok(TraitDecl {
+			name,
+			methods,
+			span: start.merge(close),
+		})
+	}
+
+	/// `ImplBlock = "impl" IDENT "for" IDENT "{" { FnDecl } "}" ;`
+	fn parse_impl_block(&mut self) -> Result<ImplBlock, ()> {
+		let start = self.expect(Token::Impl, "expected `impl`")?.span;
+		let (trait_name, _) = self.expect_ident("expected trait name after `impl`")?;
+		self.expect(Token::For, "expected `for` after trait name")?;
+		let (target_type, _) = self.expect_ident("expected target type after `for`")?;
+		self.expect(Token::LBrace, "expected `{` after impl header")?;
+
+		let (methods, close) =
+			self.parse_member_list(false, "expected `}` after impl methods", Self::parse_fn_decl)?;
+
+		Ok(ImplBlock {
+			trait_name,
+			target_type,
+			methods,
+			span: start.merge(close),
+		})
+	}
+
+	fn parse_member_list<T, F>(
+		&mut self,
+		consume_semi: bool,
+		close_msg: &str,
+		mut parse_member: F,
+	) -> Result<(Vec<T>, Span), ()>
+	where
+		F: FnMut(&mut Self) -> Result<T, ()>,
+	{
+		let mut members = Vec::new();
+		while !self.at(Token::RBrace) && !self.at(Token::Eof) {
+			let member_pos = self.pos;
+			match parse_member(self) {
+				Ok(m) => members.push(m),
+				Err(()) => self.recover_from(member_pos, MEMBER_RECOVERY, consume_semi),
+			}
+		}
+		let close = self.expect(Token::RBrace, close_msg)?;
+		Ok((members, close.span))
+	}
+}

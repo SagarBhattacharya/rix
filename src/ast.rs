@@ -1,6 +1,23 @@
-use std::ops::Range;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Span {
+	pub start: u32,
+	pub end: u32,
+}
 
-pub type Span = Range<usize>;
+impl Span {
+	#[inline]
+	pub const fn new(start: u32, end: u32) -> Self {
+		Self { start, end }
+	}
+
+	#[inline]
+	pub const fn merge(self, other: Self) -> Self {
+		Self {
+			start: self.start,
+			end: other.end,
+		}
+	}
+}
 
 #[derive(Debug, Clone)]
 pub struct Program {
@@ -224,7 +241,7 @@ pub enum ExprKind {
 	If {
 		cond: Box<Expr>,
 		then_branch: Block,
-		else_branch: Option<Box<Expr>>, // Either ExprKind::If or ExprKind::Block
+		else_branch: Option<Box<Expr>>,
 	},
 	Match {
 		scrutinee: Box<Expr>,
@@ -275,7 +292,7 @@ pub enum EnumInitPayload {
 #[derive(Debug, Clone)]
 pub struct MatchArm {
 	pub pattern: Pattern,
-	pub body: Expr, // Either ExprKind::Block or a single Expr
+	pub body: Expr,
 	pub span: Span,
 }
 
@@ -310,7 +327,6 @@ pub enum PatternKind {
 #[derive(Debug, Clone)]
 pub struct FieldPattern {
 	pub name: String,
-	/// `None` handles shorthand `{ x, y }` -> binds `x` to `PatternKind::Ident("x")`.
 	pub pattern: Option<Pattern>,
 	pub span: Span,
 }
