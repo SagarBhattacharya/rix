@@ -1,0 +1,72 @@
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tagged(pub i64);
+
+impl Tagged {
+	pub const UNIT: Self = Self(0b100);
+	pub const FALSE: Self = Self(0b010);
+	pub const TRUE: Self = Self(0b110);
+
+	#[inline]
+	pub const fn tag_int(n: i64) -> Self {
+		debug_assert!(
+			(n << 1) >> 1 == n,
+			"integer overflowed 63-bit tagged range"
+		);
+		Self((n << 1) | 1)
+	}
+
+	#[inline]
+	pub const fn tag_bool(b: bool) -> Self {
+		if b { Self::TRUE } else { Self::FALSE }
+	}
+
+	#[inline]
+	pub fn from_ptr<T>(ptr: *const T) -> Self {
+		let addr = ptr as usize;
+		debug_assert!(
+			addr != 0,
+			"heap pointer must not be null"
+		);
+		debug_assert!(
+			addr & 0b111 == 0,
+			"heap pointer must be 8-byte aligned"
+		);
+		Self(addr as i64)
+	}
+
+	#[inline]
+	pub const fn is_int(self) -> bool {
+		(self.0 & 1) != 0
+	}
+
+	#[inline]
+	pub const fn is_ptr(self) -> bool {
+		(self.0 & 0b111) == 0 && self.0 != 0
+	}
+
+	#[inline]
+	pub const fn is_unit(self) -> bool {
+		self.0 == Self::UNIT.0
+	}
+
+	#[inline]
+	pub const fn untag_int(self) -> i64 {
+		self.0 >> 1
+	}
+
+	#[inline]
+	pub const fn untag_bool(self) -> Option<bool> {
+		match self.0 {
+			x if x == Self::TRUE.0 => Some(true),
+			x if x == Self::FALSE.0 => Some(false),
+			_ => None,
+		}
+	}
+
+	#[inline]
+	pub const fn as_ptr<T>(self) -> *const T {
+		self.0 as usize as *const T
+	}
+}
+

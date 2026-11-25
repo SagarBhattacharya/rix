@@ -255,6 +255,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rix-abi"
+version = "0.1.0"
+
+[[package]]
+name = "rix-rt"
+version = "0.1.0"
+dependencies = [
+ "rix-abi",
+]
+
+[[package]]
 name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

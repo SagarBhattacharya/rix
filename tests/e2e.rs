@@ -19,13 +19,20 @@ fn slice_1_examples_compile_and_run() {
 	let work_dir = Path::new("target/e2e");
 	fs::create_dir_all(work_dir).expect("failed to create target/e2e");
 
-	let runtime_obj = work_dir.join("runtime.o");
-	let cc_rt = Command::new("cc")
-		.args(["-c", "runtime.c", "-o"])
-		.arg(&runtime_obj)
-		.output()
-		.expect("failed to spawn cc");
-	assert!(cc_rt.status.success(), "cc runtime.c failed: {}", String::from_utf8_lossy(&cc_rt.stderr));
+	let mut build_rt = Command::new("cargo");
+	build_rt.args(["build", "-p", "rix-rt"]);
+	#[cfg(not(debug_assertions))]
+	build_rt.arg("--release");
+
+	let rt_out = build_rt.output().expect("failed to spawn cargo");
+	assert!(
+		rt_out.status.success(),
+		"cargo build -p rix-rt failed: {}",
+		String::from_utf8_lossy(&rt_out.stderr)
+	);
+
+	let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
+	let runtime_lib = Path::new("target").join(profile).join("librix_rt.a");
 
 	for (slug, expected_stdout) in cases {
 		let src_path = Path::new("examples").join(format!("{slug}.rix"));
@@ -56,7 +63,7 @@ fn slice_1_examples_compile_and_run() {
 
 		let ld = Command::new("cc")
 			.arg(&asm_path)
-			.arg(&runtime_obj)
+			.arg(&runtime_lib)
 			.arg("-lgc")
 			.arg("-o")
 			.arg(&bin_path)

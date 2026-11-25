@@ -98,11 +98,11 @@ fn run_file(source_path: &Path, emit_ir: bool, emit_ssa: bool) -> Result<u8, Com
 		source,
 	})?;
 
-	let runtime_obj = ensure_runtime_obj(out_dir)?;
+	let runtime_lib = ensure_runtime_lib()?;
 	let filename = source_path.to_string_lossy();
 	let bin_path = compile_source(
 		out_dir,
-		&runtime_obj,
+		&runtime_lib,
 		&filename,
 		slug,
 		&src,
@@ -120,25 +120,19 @@ fn run_file(source_path: &Path, emit_ir: bool, emit_ssa: bool) -> Result<u8, Com
 	Ok(status.code().unwrap_or(1) as u8)
 }
 
-fn ensure_runtime_obj(out_dir: &Path) -> Result<PathBuf, CompileError> {
-	let runtime_src = Path::new("runtime.c");
-	let runtime_obj = out_dir.join("runtime.o");
+fn ensure_runtime_lib() -> Result<PathBuf, CompileError> {
+	let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+	let mut cmd = Command::new("cargo");
+	cmd.args(["build", "-p", "rix-rt"])
+		.current_dir(manifest_dir);
 
-	let needs_rebuild = match (fs::metadata(runtime_src), fs::metadata(&runtime_obj)) {
-		(Ok(src_meta), Ok(obj_meta)) => src_meta.modified().ok() > obj_meta.modified().ok(),
-		_ => true,
-	};
+	#[cfg(not(debug_assertions))]
+	cmd.arg("--release");
 
-	if needs_rebuild {
-		run_cmd(
-			Command::new("cc")
-				.args(["-c", "runtime.c", "-o"])
-				.arg(&runtime_obj),
-			"compile runtime.c",
-		)?;
-	}
+	run_cmd(&mut cmd, "build rix-rt")?;
 
-	Ok(runtime_obj)
+	let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
+	Ok(manifest_dir.join("target").join(profile).join("librix_rt.a"))
 }
 
 fn compile_source(
@@ -211,9 +205,9 @@ fn render_lower_error(filename: &str, src: &str, err: &LowerError) {
 }
 
 fn build_report(
-	filename: &str, 
-	range: Range<usize>, 
-	err_message: &str, 
+	filename: &str,
+	range: Range<usize>,
+	err_message: &str,
 	src: &str
 ) {
 	Report::build(ReportKind::Error, (filename, range.clone()))
