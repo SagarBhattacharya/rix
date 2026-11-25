@@ -189,6 +189,7 @@ fn compile_source(
 		Command::new("cc")
 			.arg(&asm_path)
 			.arg(runtime_obj)
+			.arg("-lgc")
 			.arg("-o")
 			.arg(&bin_path),
 		&format!("link {slug}"),

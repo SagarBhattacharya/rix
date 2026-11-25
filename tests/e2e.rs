@@ -57,6 +57,7 @@ fn slice_1_examples_compile_and_run() {
 		let ld = Command::new("cc")
 			.arg(&asm_path)
 			.arg(&runtime_obj)
+			.arg("-lgc")
 			.arg("-o")
 			.arg(&bin_path)
 			.output()
