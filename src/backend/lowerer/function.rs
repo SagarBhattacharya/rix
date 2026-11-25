@@ -155,28 +155,29 @@ impl<'m> FnLowerer<'m> {
 			cx.bind(name.clone(), Binding::Immutable(val));
 		}
 
-		let tail = cx.lower_block(&decl.body)?;
-		if !cx.is_terminated() {
+		if let Some(tail) = cx.lower_block(&decl.body)? {
 			cx.seal_block(Terminator::Return(tail));
 		}
-
 		Ok(cx.finish())
 	}
 
-	fn lower_block(&mut self, block: &Block) -> Result<ValueId, LowerError> {
+	fn lower_block(&mut self, block: &Block) -> Result<Option<ValueId>, LowerError> {
 		self.push_scope();
 
 		for stmt in &block.stmts {
 			self.lower_stmt(stmt)?;
 			if self.is_terminated() {
 				self.pop_scope();
-				return Ok(ValueId(0));
+				return Ok(None);
 			}
 		}
 
 		let result = match &block.tail_expr {
-			Some(expr) => self.lower_expr(expr)?,
-			None => self.emit_const(tag::UNIT),
+			Some(expr) => {
+				let val = self.lower_expr(expr)?;
+				(!self.is_terminated()).then_some(val)
+			}
+			None => Some(self.emit_const(tag::UNIT)),
 		};
 
 		self.pop_scope();
@@ -379,7 +380,9 @@ impl<'m> FnLowerer<'m> {
 				else_branch,
 			} => self.lower_if(cond, then_branch, else_branch.as_deref()),
 
-			ExprKind::Block(block) => self.lower_block(block),
+			ExprKind::Block(block) => {
+				Ok(self.lower_block(block)?.unwrap_or_else(|| self.emit_const(tag::UNIT)))
+			}
 
 			_ => Err(LowerError {
 				message: "unsupported expression in Slice 1".into(),
@@ -439,8 +442,7 @@ impl<'m> FnLowerer<'m> {
 		let mut incoming = Vec::with_capacity(2);
 
 		self.switch_to(then_bb);
-		let then_val = self.lower_block(then_branch)?;
-		if !self.is_terminated() {
+		if let Some(then_val) = self.lower_block(then_branch)? {
 			incoming.push((self.current_id(), then_val));
 			self.seal_block(Terminator::Jump(join_id));
 		}

@@ -10,8 +10,12 @@ int64_t rix_print(int64_t val) {
 		printf("true\n");
 	} else if (val == 2) {
 		printf("false\n");
-	} else {
+	} else if (val == 4) {
 		printf("unit\n");
+	} else if ((val & 0b111) == 0) {
+		printf("<heap 0x%llx>\n", (unsigned long long)val);
+	} else {
+		printf("<unknown 0x%llx>\n", (unsigned long long)val);
 	}
 	return 4; // tag::UNIT
 }

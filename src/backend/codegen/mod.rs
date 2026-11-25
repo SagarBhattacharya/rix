@@ -52,19 +52,19 @@ fn emit_phi(qbb: &mut Block, phi: &Phi) {
 	match phi.incoming.as_slice() {
 		[] => {}
 		[(_, val)] => {
-			qbb.assign_instr(val_reg(phi.dst), Type::Long, Instr::Copy(val_reg(*val)));
-		}
-		[(b1, v1), (b2, v2)] => {
 			qbb.assign_instr(
-				val_reg(phi.dst),
-				Type::Long,
-				Instr::Phi(vec![
-					(block_label(*b1), val_reg(*v1)), 
-					(block_label(*b2), val_reg(*v2))
-				]),
+				val_reg(phi.dst), 
+				Type::Long, 
+				Instr::Copy(val_reg(*val))
 			);
 		}
-		_ => unreachable!("Slice 1 control-flow merges have at most 2 incoming edges"),
+		incoming => {
+			let arms = incoming
+				.iter()
+				.map(|(bb, val)| (block_label(*bb), val_reg(*val)))
+				.collect();
+			qbb.assign_instr(val_reg(phi.dst), Type::Long, Instr::Phi(arms));
+		}
 	}
 }
 
