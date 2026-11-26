@@ -1,8 +1,10 @@
 mod tag;
 mod heap;
+mod rtfn;
 
 pub use tag::*;
 pub use heap::*;
+pub use rtfn::*;
 
 #[cfg(test)]
 mod tests {

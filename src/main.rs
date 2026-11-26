@@ -9,8 +9,8 @@ use clap::{Parser as CliParser, Subcommand};
 use thiserror::Error;
 
 use rix::backend::codegen::emit_qbe;
-use rix::backend::lowerer::{lower_program, LowerError};
-use rix::parser::engine::{ParseError, Parser};
+use rix::backend::rix_ir::lower::{LowerError, RixModuleBuilder};
+use rix::frontend::parser::engine::{ParseError, Parser};
 
 #[derive(CliParser)]
 #[command(name = "rix", about = "The rix programming language compiler")]
@@ -151,7 +151,8 @@ fn compile_source(
 		return Err(CompileError::ParseFailed(parser.errors.len()));
 	}
 
-	let ir_module = lower_program(&program).map_err(|err| {
+	let module_builder = RixModuleBuilder::new();
+	let ir_module = module_builder.lower(&program).map_err(|err| {
 		render_lower_error(filename, src, &err);
 		CompileError::LowerFailed
 	})?;

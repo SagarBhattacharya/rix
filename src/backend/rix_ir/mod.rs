@@ -1,0 +1,103 @@
+pub mod lower;
+pub mod utils;
+pub mod display;
+
+use indexmap::IndexSet;
+use rix_abi::{RuntimeFn, Tagged};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ValueId(pub u32);
+
+impl ValueId {
+	/// Placeholder returned by diverging expressions (`return`, `break`, `continue`)
+	/// when no active basic block exists to consume the value.
+	pub const DUMMY: Self = Self(u32::MAX);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BlockId(pub u32);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SlotId(pub u32);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RixModule {
+	pub functions: Vec<RixProcedure>,
+	pub string_literals: IndexSet<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RixProcedure {
+	pub name: String,
+	pub params: Vec<ValueId>,
+	pub slot_count: u32,
+	pub blocks: Vec<RixBasicBlock>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RixBasicBlock {
+	pub id: BlockId,
+	pub label: String,
+	pub phis: Vec<RixPhi>,
+	pub insts: Vec<RixInstr>,
+	pub term: RixTerm,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RixInstr {
+	Const { dst: ValueId, lit: Tagged },
+	SlotLoad { dst: ValueId, slot: SlotId },
+	SlotStore { slot: SlotId, val: ValueId },
+	Unary {
+		dst: ValueId,
+		op: IrUnaryOp,
+		operand: ValueId,
+	},
+	Binary {
+		dst: ValueId,
+		op: IrBinOp,
+		lhs: ValueId,
+		rhs: ValueId,
+	},
+	Call {
+		dst: ValueId,
+		callee: String,
+		args: Vec<ValueId>,
+	},
+	RuntimeCall {
+		dst: ValueId,
+		func: RuntimeFn,
+		args: Vec<ValueId>,
+	},
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RixPhi {
+	pub dst: ValueId,
+	pub incoming: Vec<(BlockId, ValueId)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RixTerm {
+	Jump(BlockId),
+	Branch {
+		cond: ValueId,
+		then_bb: BlockId,
+		else_bb: BlockId,
+	},
+	Return(ValueId),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IrUnaryOp {
+	Neg,
+	Not,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IrBinOp {
+	Add, Sub, Mul,
+	Div, Mod, Eq,
+	Neq, Lt, Lte,
+	Gt, Gte,
+}

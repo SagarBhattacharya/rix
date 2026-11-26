@@ -3,6 +3,10 @@
 pub struct Tagged(pub i64);
 
 impl Tagged {
+	pub const INT_TAG: i64 = 1;
+	pub const INT_SHIFT: u32 = 1;
+	pub const BOOL_SHIFT: u32 = 2;
+	
 	pub const UNIT: Self = Self(0b100);
 	pub const FALSE: Self = Self(0b010);
 	pub const TRUE: Self = Self(0b110);
@@ -13,7 +17,7 @@ impl Tagged {
 			(n << 1) >> 1 == n,
 			"integer overflowed 63-bit tagged range"
 		);
-		Self((n << 1) | 1)
+		Self((n << Self::INT_SHIFT) | Self::INT_TAG)
 	}
 
 	#[inline]
@@ -52,7 +56,7 @@ impl Tagged {
 
 	#[inline]
 	pub const fn untag_int(self) -> i64 {
-		self.0 >> 1
+		self.0 >> Self::INT_SHIFT
 	}
 
 	#[inline]

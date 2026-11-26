@@ -251,6 +251,7 @@ dependencies = [
  "indexmap",
  "logos",
  "qbe",
+ "rix-abi",
  "thiserror",
 ]
 

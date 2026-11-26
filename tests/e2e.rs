@@ -3,8 +3,8 @@ use std::path::Path;
 use std::process::Command;
 
 use rix::backend::codegen::emit_qbe;
-use rix::backend::lowerer::lower_program;
-use rix::parser::engine::Parser;
+use rix::backend::rix_ir::lower::RixModuleBuilder;
+use rix::frontend::parser::engine::Parser;
 
 #[test]
 fn slice_1_examples_compile_and_run() {
@@ -43,7 +43,8 @@ fn slice_1_examples_compile_and_run() {
 		let program = parser.parse_program();
 		assert!(parser.errors.is_empty(), "parse errors in {slug}: {:?}", parser.errors);
 
-		let ir_module = lower_program(&program)
+		let module_builder = RixModuleBuilder::new();
+		let ir_module = module_builder.lower(&program)
 			.unwrap_or_else(|e| panic!("lower error in {slug}: {:?}", e));
 		let qbe_il = emit_qbe(&ir_module);
 

@@ -1,3 +1,2 @@
-pub mod ir;
-pub mod lowerer;
 pub mod codegen;
+pub mod rix_ir;

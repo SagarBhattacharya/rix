@@ -1,201 +1,259 @@
 use qbe::{Block, Cmp, Function, Instr, Linkage, Module, Type, Value};
+use rix_abi::{RuntimeFn, Tagged};
 
-use crate::backend::ir::{
-	tag, BasicBlock, BlockId, Inst, IrBinOp, IrFunction,
-	IrModule, IrUnaryOp, Phi, SlotId,
-	Terminator, ValueId,
+use crate::backend::rix_ir::{
+	BlockId, IrBinOp, IrUnaryOp, RixBasicBlock, RixInstr,
+	RixModule, RixPhi, RixProcedure, RixTerm, SlotId, ValueId,
 };
 
-/// Emits a complete QBE `.ssa` textual module from a lowered [`IrModule`].
-pub fn emit_qbe(module: &IrModule) -> String {
+#[must_use]
+pub fn emit_qbe(module: &RixModule) -> String {
 	let mut qbe_mod = Module::new();
-	for func in &module.functions {
-		qbe_mod.add_function(lower_function(func));
+	for proc in &module.functions {
+		qbe_mod.add_function(QbeFnEmitter::emit_procedure(proc));
 	}
 	qbe_mod.to_string()
 }
 
-fn lower_function(func: &IrFunction) -> Function {
-	let params = func
-		.params
-		.iter()
-		.map(|&v| (Type::Long, val_reg(v)))
-		.collect();
+struct QbeFnEmitter {
+	temp_idx: u32,
+}
 
-	let mut qfn = Function::new(Linkage::public(), &func.name, params, Some(Type::Long));
-	let mut temp_idx = 0u32;
+impl QbeFnEmitter {
+	fn emit_procedure(proc: &RixProcedure) -> Function {
+		let params = proc
+			.params
+			.iter()
+			.map(|&v| (Type::Long, val_reg(v)))
+			.collect();
 
-	for (i, bb) in func.blocks.iter().enumerate() {
-		let qbb = qfn.add_block(block_label(bb.id));
-		if i == 0 {
-			for slot in 0..func.slot_count {
-				qbb.assign_instr(slot_reg(SlotId(slot)), Type::Long, Instr::Alloc8(8));
+		let mut qfn = Function::new(
+			Linkage::public(),
+			user_symbol(&proc.name),
+			params,
+			Some(Type::Long),
+		);
+
+		let mut emitter = Self { temp_idx: 0 };
+
+		for (i, bb) in proc.blocks.iter().enumerate() {
+			let qbb = qfn.add_block(block_label(bb.id));
+			if i == 0 {
+				for slot in 0..proc.slot_count {
+					qbb.assign_instr(slot_reg(SlotId(slot)), Type::Long, Instr::Alloc8(8));
+				}
+			}
+			emitter.emit_block(qbb, bb);
+		}
+
+		qfn
+	}
+
+	fn emit_block(&mut self, qbb: &mut Block, bb: &RixBasicBlock) {
+		for phi in &bb.phis {
+			self.emit_phi(qbb, phi);
+		}
+		for inst in &bb.insts {
+			self.emit_inst(qbb, inst);
+		}
+		self.emit_term(qbb, &bb.term);
+	}
+
+	fn emit_phi(&mut self, qbb: &mut Block, phi: &RixPhi) {
+		// QBE forbids duplicate predecessor labels in a single phi instruction.
+		let mut unique: Vec<(BlockId, ValueId)> = Vec::with_capacity(phi.incoming.len());
+		for &(bb, val) in &phi.incoming {
+			if !unique.iter().any(|(existing_bb, _)| *existing_bb == bb) {
+				unique.push((bb, val));
 			}
 		}
-		lower_block(qbb, bb, &mut temp_idx);
+
+		match unique.as_slice() {
+			[] => {}
+			[(_, val)] => {
+				qbb.assign_instr(val_reg(phi.dst), Type::Long, Instr::Copy(val_reg(*val)));
+			}
+			arms => {
+				let qbe_arms = arms
+					.iter()
+					.map(|(bb, val)| (block_label(*bb), val_reg(*val)))
+					.collect();
+				qbb.assign_instr(val_reg(phi.dst), Type::Long, Instr::Phi(qbe_arms));
+			}
+		}
 	}
 
-	qfn
+	fn emit_inst(&mut self, qbb: &mut Block, inst: &RixInstr) {
+		match inst {
+			RixInstr::Const { dst, lit } => {
+				qbb.assign_instr(
+					val_reg(*dst),
+					Type::Long,
+					Instr::Copy(Value::Const(lit.0 as u64)),
+				);
+			}
+			RixInstr::SlotLoad { dst, slot } => {
+				qbb.assign_instr(
+					val_reg(*dst),
+					Type::Long,
+					Instr::Load(Type::Long, slot_reg(*slot)),
+				);
+			}
+			RixInstr::SlotStore { slot, val } => {
+				qbb.add_instr(Instr::Store(Type::Long, slot_reg(*slot), val_reg(*val)));
+			}
+			RixInstr::Unary { dst, op, operand } => self.emit_unary(qbb, *dst, *op, *operand),
+			RixInstr::Binary { dst, op, lhs, rhs } => self.emit_binary(qbb, *dst, *op, *lhs, *rhs),
+			RixInstr::Call { dst, callee, args } => {
+				let call_args = args.iter().map(|&v| (Type::Long, val_reg(v))).collect();
+				qbb.assign_instr(
+					val_reg(*dst),
+					Type::Long,
+					Instr::Call(user_symbol(callee), call_args, None),
+				);
+			}
+			RixInstr::RuntimeCall { dst, func, args } => {
+				self.emit_runtime_call(qbb, *dst, *func, args);
+			}
+		}
+	}
+
+	fn emit_runtime_call(
+		&mut self,
+		qbb: &mut Block,
+		dst: ValueId,
+		func: RuntimeFn,
+		args: &[ValueId],
+	) {
+		let call_args = args.iter().map(|&v| (Type::Long, val_reg(v))).collect();
+		qbb.assign_instr(
+			val_reg(dst),
+			Type::Long,
+			Instr::Call(func.symbol().to_string(), call_args, None),
+		);
+	}
+
+	fn emit_unary(&mut self, qbb: &mut Block, dst: ValueId, op: IrUnaryOp, operand: ValueId) {
+		let instr = match op {
+			IrUnaryOp::Neg => {
+				let two_tags = (Tagged::INT_TAG as u64) << 1;
+				Instr::Sub(Value::Const(two_tags), val_reg(operand))
+			}
+			IrUnaryOp::Not => {
+				let toggle_mask = (Tagged::TRUE.0 ^ Tagged::FALSE.0) as u64;
+				Instr::Xor(val_reg(operand), Value::Const(toggle_mask))
+			}
+		};
+		qbb.assign_instr(val_reg(dst), Type::Long, instr);
+	}
+
+	fn emit_binary(
+		&mut self,
+		qbb: &mut Block,
+		dst: ValueId,
+		op: IrBinOp,
+		lhs: ValueId,
+		rhs: ValueId,
+	) {
+		let (l, r, out) = (val_reg(lhs), val_reg(rhs), val_reg(dst));
+		let int_tag = Tagged::INT_TAG as u64;
+		let shift = Tagged::INT_SHIFT as u64;
+
+		match op {
+			IrBinOp::Add => {
+				let sum = self.scratch();
+				qbb.assign_instr(sum.clone(), Type::Long, Instr::Add(l, r));
+				qbb.assign_instr(out, Type::Long, Instr::Sub(sum, Value::Const(int_tag)));
+			}
+			IrBinOp::Sub => {
+				let diff = self.scratch();
+				qbb.assign_instr(diff.clone(), Type::Long, Instr::Sub(l, r));
+				qbb.assign_instr(out, Type::Long, Instr::Add(diff, Value::Const(int_tag)));
+			}
+			IrBinOp::Mul | IrBinOp::Div | IrBinOp::Mod => {
+				let ul = self.scratch();
+				let ur = self.scratch();
+				let raw = self.scratch();
+				let shifted = self.scratch();
+
+				qbb.assign_instr(ul.clone(), Type::Long, Instr::Sar(l, Value::Const(shift)));
+				qbb.assign_instr(ur.clone(), Type::Long, Instr::Sar(r, Value::Const(shift)));
+
+				let math = match op {
+					IrBinOp::Mul => Instr::Mul(ul, ur),
+					IrBinOp::Div => Instr::Div(ul, ur),
+					IrBinOp::Mod => Instr::Rem(ul, ur),
+					_ => unreachable!(),
+				};
+				qbb.assign_instr(raw.clone(), Type::Long, math);
+				qbb.assign_instr(shifted.clone(), Type::Long, Instr::Shl(raw, Value::Const(shift)));
+				qbb.assign_instr(out, Type::Long, Instr::Or(shifted, Value::Const(int_tag)));
+			}
+			IrBinOp::Eq | IrBinOp::Neq | IrBinOp::Lt | IrBinOp::Lte | IrBinOp::Gt | IrBinOp::Gte => {
+				let cmp = match op {
+					IrBinOp::Eq => Cmp::Eq,
+					IrBinOp::Neq => Cmp::Ne,
+					IrBinOp::Lt => Cmp::Slt,
+					IrBinOp::Lte => Cmp::Sle,
+					IrBinOp::Gt => Cmp::Sgt,
+					IrBinOp::Gte => Cmp::Sge,
+					_ => unreachable!(),
+				};
+				let bit = self.scratch();
+				let shifted = self.scratch();
+				let bool_shift = (Tagged::TRUE.0 ^ Tagged::FALSE.0).trailing_zeros() as u64;
+
+				qbb.assign_instr(bit.clone(), Type::Long, Instr::Cmp(Type::Long, cmp, l, r));
+				qbb.assign_instr(shifted.clone(), Type::Long, Instr::Shl(bit, Value::Const(bool_shift)));
+				qbb.assign_instr(
+					out,
+					Type::Long,
+					Instr::Or(shifted, Value::Const(Tagged::FALSE.0 as u64)),
+				);
+			}
+		}
+	}
+
+	fn emit_term(&mut self, qbb: &mut Block, term: &RixTerm) {
+		match term {
+			RixTerm::Jump(target) => qbb.add_instr(Instr::Jmp(block_label(*target))),
+			RixTerm::Branch {
+				cond,
+				then_bb,
+				else_bb,
+			} => {
+				let is_true = self.scratch();
+				qbb.assign_instr(
+					is_true.clone(),
+					Type::Long,
+					Instr::Cmp(
+						Type::Long,
+						Cmp::Eq,
+						val_reg(*cond),
+						Value::Const(Tagged::TRUE.0 as u64),
+					),
+				);
+				qbb.add_instr(Instr::Jnz(
+					is_true,
+					block_label(*then_bb),
+					block_label(*else_bb),
+				));
+			}
+			RixTerm::Return(val) => qbb.add_instr(Instr::Ret(Some(val_reg(*val)))),
+		}
+	}
+
+	#[inline]
+	fn scratch(&mut self) -> Value {
+		let id = self.temp_idx;
+		self.temp_idx += 1;
+		Value::Temporary(format!("t{id}"))
+	}
 }
 
-fn lower_block(qbb: &mut Block, bb: &BasicBlock, temp_idx: &mut u32) {
-	for phi in &bb.phis {
-		emit_phi(qbb, phi);
-	}
-	for inst in &bb.insts {
-		emit_inst(qbb, inst, temp_idx);
-	}
-	emit_terminator(qbb, &bb.term, temp_idx);
-}
-
-fn emit_phi(qbb: &mut Block, phi: &Phi) {
-	match phi.incoming.as_slice() {
-		[] => {}
-		[(_, val)] => {
-			qbb.assign_instr(
-				val_reg(phi.dst), 
-				Type::Long, 
-				Instr::Copy(val_reg(*val))
-			);
-		}
-		incoming => {
-			let arms = incoming
-				.iter()
-				.map(|(bb, val)| (block_label(*bb), val_reg(*val)))
-				.collect();
-			qbb.assign_instr(val_reg(phi.dst), Type::Long, Instr::Phi(arms));
-		}
-	}
-}
-
-fn emit_inst(qbb: &mut Block, inst: &Inst, temp_idx: &mut u32) {
-	match inst {
-		Inst::ConstTagged { dst, bits } => {
-			qbb.assign_instr(
-				val_reg(*dst),
-				Type::Long,
-				Instr::Copy(Value::Const(*bits as u64)),
-			);
-		}
-		Inst::SlotLoad { dst, slot } => {
-			qbb.assign_instr(
-				val_reg(*dst),
-				Type::Long,
-				Instr::Load(Type::Long, slot_reg(*slot)),
-			);
-		}
-		Inst::SlotStore { slot, val } => {
-			qbb.add_instr(Instr::Store(Type::Long, slot_reg(*slot), val_reg(*val)));
-		}
-		Inst::Unary { dst, op, operand } => emit_unary(qbb, *dst, *op, *operand),
-		Inst::Binary { dst, op, lhs, rhs } => emit_binary(qbb, *dst, *op, *lhs, *rhs, temp_idx),
-		Inst::Call { dst, callee, args } => {
-			let call_args = args.iter().map(|&v| (Type::Long, val_reg(v))).collect();
-			qbb.assign_instr(
-				val_reg(*dst),
-				Type::Long,
-				Instr::Call(callee.clone(), call_args, None),
-			);
-		}
-	}
-}
-
-fn emit_unary(qbb: &mut Block, dst: ValueId, op: IrUnaryOp, operand: ValueId) {
-	let instr = match op {
-		// 2 - (2n + 1) = -2n + 1 = tag::int(-n)
-		IrUnaryOp::Neg => Instr::Sub(Value::Const(2), val_reg(operand)),
-		// Flip bit 2 (`0b100`): FALSE (0b010) <-> TRUE (0b110)
-		IrUnaryOp::Not => Instr::Xor(val_reg(operand), Value::Const(0b100)),
-	};
-	qbb.assign_instr(val_reg(dst), Type::Long, instr);
-}
-
-fn emit_binary(
-	qbb: &mut Block,
-	dst: ValueId,
-	op: IrBinOp,
-	lhs: ValueId,
-	rhs: ValueId,
-	temp_idx: &mut u32,
-) {
-	let (l, r, out) = (val_reg(lhs), val_reg(rhs), val_reg(dst));
-
-	match op {
-		IrBinOp::Add => {
-			let sum = scratch(temp_idx);
-			qbb.assign_instr(sum.clone(), Type::Long, Instr::Add(l, r));
-			qbb.assign_instr(out, Type::Long, Instr::Sub(sum, Value::Const(1)));
-		}
-		IrBinOp::Sub => {
-			let diff = scratch(temp_idx);
-			qbb.assign_instr(diff.clone(), Type::Long, Instr::Sub(l, r));
-			qbb.assign_instr(out, Type::Long, Instr::Add(diff, Value::Const(1)));
-		}
-		IrBinOp::Mul | IrBinOp::Div | IrBinOp::Mod => {
-			let ul = scratch(temp_idx);
-			let ur = scratch(temp_idx);
-			let raw = scratch(temp_idx);
-			let shifted = scratch(temp_idx);
-
-			qbb.assign_instr(ul.clone(), Type::Long, Instr::Sar(l, Value::Const(1)));
-			qbb.assign_instr(ur.clone(), Type::Long, Instr::Sar(r, Value::Const(1)));
-
-			let math = match op {
-				IrBinOp::Mul => Instr::Mul(ul, ur),
-				IrBinOp::Div => Instr::Div(ul, ur),
-				IrBinOp::Mod => Instr::Rem(ul, ur),
-				_ => unreachable!(),
-			};
-			qbb.assign_instr(raw.clone(), Type::Long, math);
-			qbb.assign_instr(shifted.clone(), Type::Long, Instr::Shl(raw, Value::Const(1)));
-			qbb.assign_instr(out, Type::Long, Instr::Or(shifted, Value::Const(1)));
-		}
-		IrBinOp::Eq | IrBinOp::Neq | IrBinOp::Lt | IrBinOp::Lte | IrBinOp::Gt | IrBinOp::Gte => {
-			let cmp = match op {
-				IrBinOp::Eq => Cmp::Eq,
-				IrBinOp::Neq => Cmp::Ne,
-				IrBinOp::Lt => Cmp::Slt,
-				IrBinOp::Lte => Cmp::Sle,
-				IrBinOp::Gt => Cmp::Sgt,
-				IrBinOp::Gte => Cmp::Sge,
-				_ => unreachable!(),
-			};
-			let bit = scratch(temp_idx);
-			let shifted = scratch(temp_idx);
-			qbb.assign_instr(bit.clone(), Type::Long, Instr::Cmp(Type::Long, cmp, l, r));
-			qbb.assign_instr(shifted.clone(), Type::Long, Instr::Shl(bit, Value::Const(2)));
-			qbb.assign_instr(
-				out,
-				Type::Long,
-				Instr::Or(shifted, Value::Const(tag::FALSE as u64)),
-			);
-		}
-	}
-}
-
-fn emit_terminator(qbb: &mut Block, term: &Terminator, temp_idx: &mut u32) {
-	match term {
-		Terminator::Jump(target) => qbb.add_instr(Instr::Jmp(block_label(*target))),
-		Terminator::Branch {
-			cond,
-			then_bb,
-			else_bb,
-		} => {
-			// tag::TRUE (0b110) >> 2 == 1; tag::FALSE (0b010) >> 2 == 0
-			let flag = scratch(temp_idx);
-			qbb.assign_instr(
-				flag.clone(),
-				Type::Long,
-				Instr::Sar(val_reg(*cond), Value::Const(2)),
-			);
-			qbb.add_instr(Instr::Jnz(
-				flag,
-				block_label(*then_bb),
-				block_label(*else_bb),
-			));
-		}
-		Terminator::Return(val) => qbb.add_instr(Instr::Ret(Some(val_reg(*val)))),
-	}
+#[inline]
+fn user_symbol(name: &str) -> String {
+	format!("rix_{name}")
 }
 
 #[inline]
@@ -211,11 +269,4 @@ fn slot_reg(s: SlotId) -> Value {
 #[inline]
 fn block_label(b: BlockId) -> String {
 	format!("b{}", b.0)
-}
-
-#[inline]
-fn scratch(temp_idx: &mut u32) -> Value {
-	let id = *temp_idx;
-	*temp_idx += 1;
-	Value::Temporary(format!("t{id}"))
 }
