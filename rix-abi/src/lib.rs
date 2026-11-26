@@ -1,3 +1,5 @@
+#![no_std]
+
 mod tag;
 mod heap;
 mod rtfn;
@@ -10,7 +12,7 @@ pub use rtfn::*;
 mod tests {
 	use super::tag::*;
 	use super::heap::*;
-	use std::mem::{align_of, size_of};
+	use core::mem::{align_of, size_of};
 
 	#[repr(align(8))]
 	struct AlignedWord(u64);
@@ -72,7 +74,7 @@ mod tests {
 	#[test]
 	#[should_panic(expected = "must not be null")]
 	fn null_pointer_panics_in_debug() {
-		let _ = Tagged::from_ptr(std::ptr::null::<u64>());
+		let _ = Tagged::from_ptr(core::ptr::null::<u64>());
 	}
 
 	#[test]

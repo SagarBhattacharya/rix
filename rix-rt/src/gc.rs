@@ -1,4 +1,5 @@
-use std::alloc::Layout;
+use core::alloc::Layout;
+use crate::panic::abort_with_msg;
 
 #[link(name = "gc")]
 unsafe extern "C" {
@@ -17,7 +18,9 @@ pub fn init() {
 pub fn alloc_traced(layout: Layout) -> *mut u8 {
 	debug_assert!(layout.align() <= 8, "Boehm GC guarantees 8-byte alignment");
 	let ptr = unsafe { GC_malloc(layout.size().max(1)) };
-	assert!(!ptr.is_null(), "GC_malloc out of memory");
+	if ptr.is_null() {
+		abort_with_msg("GC_malloc out of memory");
+	}
 	ptr
 }
 
@@ -26,6 +29,8 @@ pub fn alloc_traced(layout: Layout) -> *mut u8 {
 pub fn alloc_atomic(layout: Layout) -> *mut u8 {
 	debug_assert!(layout.align() <= 8, "Boehm GC guarantees 8-byte alignment");
 	let ptr = unsafe { GC_malloc_atomic(layout.size().max(1)) };
-	assert!(!ptr.is_null(), "GC_malloc_atomic out of memory");
+	if ptr.is_null() {
+		abort_with_msg("GC_malloc_atomic out of memory");
+	}
 	ptr
 }

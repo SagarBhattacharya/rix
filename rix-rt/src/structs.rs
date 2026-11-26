@@ -1,7 +1,8 @@
-use std::alloc::Layout;
-use std::slice;
+use core::alloc::Layout;
+use core::{slice, str};
 use rix_abi::{HeapHeader, HeapKind, Tagged};
 use crate::gc;
+use crate::panic::{abort_with_msg, abort_with_fmt};
 
 /// Static descriptor emitted in `.rodata` by QBE codegen for each `struct` in the module.
 #[repr(C)]
@@ -49,18 +50,20 @@ impl RixStruct {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rix_struct_new(type_id: i64, field_count: i64) -> Tagged {
-	let type_id = u32::try_from(type_id)
-		.expect("invalid struct type_id");
-	
-	let count = usize::try_from(field_count)
-		.expect("negative struct field_count");
-	
-	let count_u32 = u32::try_from(count)
-		.expect("struct field_count exceeds u32::MAX");
+	let Ok(type_id) = u32::try_from(type_id) else {
+		abort_with_msg("invalid struct type_id");
+	};
+	let Ok(count) = usize::try_from(field_count) else {
+		abort_with_msg("negative struct field_count");
+	};
+	let Ok(count_u32) = u32::try_from(count) else {
+		abort_with_msg("struct field_count exceeds u32::MAX");
+	};
 
 	let alloc_size = HeapHeader::slot_offset(count);
-	let layout = Layout::from_size_align(alloc_size, 8)
-		.expect("invalid RixStruct layout");
+	let Ok(layout) = Layout::from_size_align(alloc_size, 8) else {
+		abort_with_msg("invalid RixStruct layout");
+	};
 
 	let raw = gc::alloc_traced(layout);
 	unsafe {
@@ -83,20 +86,25 @@ unsafe fn resolve_field_slot(obj: Tagged, name_ptr: *const u8, name_len: i64) ->
 	}
 
 	if !obj.is_ptr() {
-		panic!("runtime type error: expected struct instance, found 0x{:x}", obj.0);
+		abort_with_fmt(format_args!(
+			"type error: expected struct instance, found 0x{:x}",
+			obj.0
+		));
 	}
 
 	let header = unsafe { *obj.as_ptr::<HeapHeader>() };
 	if header.kind() != Some(HeapKind::Struct) {
-		panic!(
-			"runtime type error: expected struct instance, found heap kind {}",
+		abort_with_fmt(format_args!(
+			"type error: expected struct instance, found heap kind {}",
 			header.kind_raw()
-		);
+		));
 	}
 
 	let type_id = header.variant() as u64;
 	let table_len = unsafe { rix_struct_count };
-	assert!(type_id < table_len, "corrupt struct type_id {type_id}");
+	if type_id >= table_len {
+		abort_with_fmt(format_args!("corrupt struct type_id {type_id}"));
+	}
 
 	let target_bytes = unsafe { slice::from_raw_parts(name_ptr, name_len as usize) };
 	let target_name = unsafe { str::from_utf8_unchecked(target_bytes) };
@@ -112,7 +120,9 @@ unsafe fn resolve_field_slot(obj: Tagged, name_ptr: *const u8, name_len: i64) ->
 		}
 	}
 
-	panic!("runtime error: struct (type_id={type_id}) has no field `{target_name}`");
+	abort_with_fmt(format_args!(
+		"struct (type_id={type_id}) has no field `{target_name}`"
+	));
 }
 
 #[unsafe(no_mangle)]
