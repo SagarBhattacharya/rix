@@ -1,26 +1,25 @@
+use crate::diag::{DiagBag, Diagnostic};
 use crate::frontend::ast::{
 	AssignOp, AstRepo, EnumPatternPayload, ItemKind, PatternKind, Program, StmtKind,
 };
-use crate::frontend::parser::engine::{ParseError, Parser};
+use crate::frontend::parser::engine::Parser;
 
 fn parse_program_ok(src: &str) -> (AstRepo, Program) {
 	let mut ast = AstRepo::new();
-	let mut parser = Parser::from_source(src, &mut ast);
+	let mut diag = DiagBag::new();
+	let mut parser = Parser::from_source(src, &mut ast, &mut diag);
 	let prog = parser.parse_program();
-	assert!(parser.errors.is_empty(), "unexpected errors: {:?}", parser.errors);
+	assert!(!diag.has_errors(), "unexpected errors: {:?}", diag.items());
 	(ast, prog)
 }
 
-fn parse_program_err(src: &str) -> (AstRepo, Program, Vec<ParseError>) {
+fn parse_program_err(src: &str) -> (AstRepo, Program, Vec<Diagnostic>) {
 	let mut ast = AstRepo::new();
-	let (prog, parse_errors) = {
-		let mut parser = Parser::from_source(src, &mut ast);
-		let prog = parser.parse_program();
-		(prog, parser.errors.clone())
-	};
-
-	assert!(!parse_errors.is_empty(), "expected parse errors");
-	(ast, prog, parse_errors)
+	let mut diag = DiagBag::new();
+	let mut parser = Parser::from_source(src, &mut ast, &mut diag);
+	let prog = parser.parse_program();
+	assert!(diag.has_errors(), "expected parse errors");
+	(ast, prog, diag.into_items())
 }
 
 #[test]
@@ -78,12 +77,14 @@ fn validates_assignment_lvalues() {
 #[test]
 fn parses_nested_patterns_with_negative_literals_and_field_punning() {
 	let mut ast = AstRepo::new();
+	let mut diag = DiagBag::new();
 	let mut parser = Parser::from_source(
 		r"Event::Request { method: Method::Post, body: Payload::Bytes(raw), retries: -1, ok }",
 		&mut ast,
+		&mut diag,
 	);
 	let pat = parser.parse_pattern().expect("expected valid pattern");
-	assert!(parser.errors.is_empty());
+	assert!(!diag.has_errors());
 
 	let PatternKind::Enum {
 		enum_name,

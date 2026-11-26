@@ -78,16 +78,20 @@ impl Parser<'_, '_> {
 		};
 
 		let expr_src = &inner[expr_start..close_idx];
-		let mut sub_parser = Parser::with_offset(expr_src, base + expr_start as u32, self.ast);
-		let sub_expr = sub_parser.parse_expr();
+		let mut sub_parser = Parser::with_offset(
+			expr_src,
+			base + expr_start as u32,
+			self.ast,
+			self.diag,
+		);
 
-		let has_errors = !sub_parser.errors.is_empty();
-		self.errors.extend(sub_parser.errors);
-		if has_errors {
+		let expr = sub_parser.parse_expr()?;
+		if !sub_parser.at(crate::frontend::lexer::Token::Eof) {
+			sub_parser.error_here("unexpected trailing tokens in string interpolation");
 			return Err(());
 		}
 
-		Ok((sub_expr?, close_idx + 1))
+		Ok((expr, close_idx + 1))
 	}
 
 	fn flush_text_part(

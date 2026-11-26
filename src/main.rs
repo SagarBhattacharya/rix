@@ -1,6 +1,5 @@
 use std::fs;
 use std::io;
-use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -9,9 +8,11 @@ use clap::{Parser as CliParser, Subcommand};
 use thiserror::Error;
 
 use rix::backend::codegen::emit_qbe;
-use rix::backend::rix_ir::lower::{LowerError, RixModuleBuilder};
+use rix::backend::rix_ir::lower::RixModuleBuilder;
+use rix::diag::{DiagBag, Diagnostic, Severity};
 use rix::frontend::ast::AstRepo;
-use rix::frontend::parser::engine::{ParseError, Parser};
+use rix::frontend::parser::engine::Parser;
+use rix::frontend::semantic;
 
 #[derive(CliParser)]
 #[command(name = "rix", about = "The rix programming language compiler")]
@@ -50,11 +51,8 @@ enum CompileError {
 		source: io::Error,
 	},
 
-	#[error("compilation aborted due to {0} parse error(s)")]
-	ParseFailed(usize),
-
-	#[error("lowering failed")]
-	LowerFailed,
+	#[error("compilation aborted due to {0} error(s)")]
+	DiagnosticsFailed(usize),
 
 	#[error("`{step}` failed:\n{stderr}")]
 	ToolFailed { step: String, stderr: String },
@@ -146,19 +144,21 @@ fn compile_source(
 	emit_ssa: bool,
 ) -> Result<PathBuf, CompileError> {
 	let mut ast = AstRepo::new();
-	let mut parser = Parser::from_source(src, &mut ast);
-	
+	let mut diag = DiagBag::new();
+
+	let mut parser = Parser::from_source(src, &mut ast, &mut diag);
 	let program = parser.parse_program();
-	if !parser.errors.is_empty() {
-		render_parse_errors(filename, src, &parser.errors);
-		return Err(CompileError::ParseFailed(parser.errors.len()));
+
+	// Run semantic analysis even if parse errors occurred so independent
+	// errors across valid items are reported together, then abort if any error exists.
+	let resolved = semantic::analyze(&ast, &program, &mut diag);
+
+	if diag.has_errors() {
+		render_diagnostics(filename, src, diag.items());
+		return Err(CompileError::DiagnosticsFailed(diag.error_count()));
 	}
 
-	let module_builder = RixModuleBuilder::new();
-	let ir_module = module_builder.lower(&ast, &program).map_err(|err| {
-		render_lower_error(filename, src, &err);
-		CompileError::LowerFailed
-	})?;
+	let ir_module = RixModuleBuilder::new().lower(&ast, &resolved, &program);
 
 	if emit_ir {
 		println!("=== Core SSA IR ({slug}) ===\n{ir_module}");
@@ -196,34 +196,34 @@ fn compile_source(
 	Ok(bin_path)
 }
 
-fn render_parse_errors(filename: &str, src: &str, errors: &[ParseError]) {
-	for err in errors {
-		let range = (err.span.start as usize)..(err.span.end as usize);
-		build_report(filename, range, &err.message, src);
+fn render_diagnostics(filename: &str, src: &str, diagnostics: &[Diagnostic]) {
+	let source = Source::from(src);
+	for diag in diagnostics {
+		let primary_range = (diag.primary.start as usize)..(diag.primary.end as usize);
+		let (kind, primary_color) = match diag.severity {
+			Severity::Error => (ReportKind::Error, Color::Red),
+			Severity::Warning => (ReportKind::Warning, Color::Yellow),
+		};
+
+		let mut report = Report::build(kind, (filename, primary_range.clone()))
+			.with_message(&diag.message)
+			.with_label(
+				Label::new((filename, primary_range))
+					.with_message(&diag.message)
+					.with_color(primary_color),
+			);
+
+		for sub in &diag.labels {
+			let sub_range = (sub.span.start as usize)..(sub.span.end as usize);
+			report = report.with_label(
+				Label::new((filename, sub_range))
+					.with_message(&sub.message)
+					.with_color(Color::Blue),
+			);
+		}
+
+		report.finish().eprint((filename, &source)).ok();
 	}
-}
-
-fn render_lower_error(filename: &str, src: &str, err: &LowerError) {
-	let range = (err.span.start as usize)..(err.span.end as usize);
-	build_report(filename, range, &err.message, src);
-}
-
-fn build_report(
-	filename: &str,
-	range: Range<usize>,
-	err_message: &str,
-	src: &str
-) {
-	Report::build(ReportKind::Error, (filename, range.clone()))
-		.with_message(err_message)
-		.with_label(
-			Label::new((filename, range))
-				.with_message(err_message)
-				.with_color(Color::Red),
-		)
-		.finish()
-		.eprint((filename, Source::from(src)))
-		.ok();
 }
 
 fn run_cmd(cmd: &mut Command, step: &str) -> Result<(), CompileError> {

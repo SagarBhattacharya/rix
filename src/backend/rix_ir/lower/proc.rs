@@ -1,16 +1,19 @@
+use rix_abi::Tagged;
+
 use crate::backend::rix_ir::utils::builder::RixBlockBuilder;
 use crate::backend::rix_ir::utils::counter::ProcedureIdCounter;
 use crate::backend::rix_ir::utils::loops::LoopStack;
 use crate::backend::rix_ir::utils::scope::ScopeManager;
-use crate::backend::rix_ir::{BlockId, RixBasicBlock, RixInstr, RixModule, RixPhi, RixProcedure, RixTerm, ValueId};
-use rix_abi::Tagged;
-use crate::backend::rix_ir::lower::CollectedItems;
+use crate::backend::rix_ir::{
+	BlockId, RixBasicBlock, RixInstr, RixModule, RixPhi, RixProcedure, RixTerm, ValueId,
+};
 use crate::frontend::ast::AstRepo;
+use crate::frontend::semantic::tables::ResolvedModule;
 
 pub struct RixProcedureBuilder<'a> {
 	pub(super) ast: &'a AstRepo,
+	pub(super) resolved: &'a ResolvedModule,
 	pub(super) module: &'a mut RixModule,
-	pub(super) collections: &'a CollectedItems,
 	pub(super) name: String,
 	pub(super) params: Vec<ValueId>,
 	pub(super) ids: ProcedureIdCounter,
@@ -23,18 +26,21 @@ pub struct RixProcedureBuilder<'a> {
 impl<'a> RixProcedureBuilder<'a> {
 	pub fn new(
 		ast: &'a AstRepo,
+		resolved: &'a ResolvedModule,
 		module: &'a mut RixModule,
-		collections: &'a CollectedItems,
 		name: String,
-	) -> RixProcedureBuilder<'a> {
+	) -> Self {
 		Self {
-			ast, module, name, collections,
+			ast,
+			resolved,
+			module,
+			name,
 			params: Vec::new(),
 			ids: ProcedureIdCounter::new(),
 			blocks: Vec::new(),
 			current: None,
 			scopes: ScopeManager::new(),
-			loops: LoopStack::new()
+			loops: LoopStack::new(),
 		}
 	}
 
@@ -58,25 +64,14 @@ impl<'a> RixProcedureBuilder<'a> {
 
 impl RixProcedureBuilder<'_> {
 	#[inline]
-	pub(super) fn is_declared_in_current(&self, name: &str) -> bool {
-		self.scopes.is_declared_in_current(name)
-	}
-
-	#[inline]
 	pub(super) fn intern_string(&mut self, value: String) -> usize {
 		let (idx, _) = self.module.string_literals.insert_full(value);
 		idx
 	}
 
 	#[inline]
-	pub(super) fn new_block(
-		&mut self,
-		label: impl Into<String>
-	) -> RixBlockBuilder {
-		RixBlockBuilder::new(
-			self.ids.next_block(),
-			label
-		)
+	pub(super) fn new_block(&mut self, label: impl Into<String>) -> RixBlockBuilder {
+		RixBlockBuilder::new(self.ids.next_block(), label)
 	}
 
 	#[inline]
@@ -86,18 +81,13 @@ impl RixProcedureBuilder<'_> {
 
 	#[inline]
 	pub(super) fn switch_to(&mut self, bb: RixBlockBuilder) {
-		debug_assert!(
-			self.current.is_none(),
-			"seal active block before switching"
-		);
+		debug_assert!(self.current.is_none(), "seal active block before switching");
 		self.current = Some(bb);
 	}
 
 	#[inline]
 	pub(super) fn current_id(&self) -> BlockId {
-		self.current.as_ref()
-			.expect("no active block")
-			.id()
+		self.current.as_ref().expect("no active block").id()
 	}
 
 	#[inline]

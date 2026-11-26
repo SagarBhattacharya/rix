@@ -1,11 +1,13 @@
+use crate::diag::DiagBag;
 use crate::frontend::ast::{AstRepo, BinaryOp, ExprId, ExprKind};
 use crate::frontend::parser::engine::Parser;
 
 fn parse_expr_ok(src: &str) -> (AstRepo, ExprId) {
 	let mut ast = AstRepo::new();
-	let mut parser = Parser::from_source(src, &mut ast);
+	let mut diag = DiagBag::new();
+	let mut parser = Parser::from_source(src, &mut ast, &mut diag);
 	let expr = parser.parse_expr().expect("expected valid expression");
-	assert!(parser.errors.is_empty(), "unexpected errors: {:?}", parser.errors);
+	assert!(!diag.has_errors(), "unexpected errors: {:?}", diag.items());
 	(ast, expr)
 }
 
@@ -80,8 +82,9 @@ fn desugars_interpolated_strings_and_preserves_error_offsets() {
 
 	let src = r#""prefix ${1 + } suffix""#;
 	let mut err_ast = AstRepo::new();
-	let mut parser = Parser::from_source(src, &mut err_ast);
+	let mut diag = DiagBag::new();
+	let mut parser = Parser::from_source(src, &mut err_ast, &mut diag);
 	assert!(parser.parse_expr().is_err());
-	assert_eq!(parser.errors.len(), 1);
-	assert_eq!(parser.errors[0].span.start as usize, src.find('}').unwrap());
+	assert_eq!(diag.items().len(), 1);
+	assert_eq!(diag.items()[0].primary.start as usize, src.find('}').unwrap());
 }

@@ -4,6 +4,7 @@ pub mod shared;
 #[cfg(test)]
 mod tests;
 
+use crate::diag::DiagBag;
 use crate::frontend::ast::{
 	AstRepo, ExprId, ExprKind, ItemId, ItemKind, PatternId, PatternKind, Span, StmtId, StmtKind,
 };
@@ -18,31 +19,29 @@ pub struct SpannedToken {
 	pub span: Span,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParseError {
-	pub message: String,
-	pub span: Span,
-}
-
 #[derive(Debug)]
-pub struct Parser<'src, 'ast> {
+pub struct Parser<'src, 'a> {
 	pub(crate) src: &'src str,
-	pub(crate) ast: &'ast mut AstRepo,
+	pub(crate) ast: &'a mut AstRepo,
+	pub(crate) diag: &'a mut DiagBag,
 	pub(crate) base_offset: u32,
 	pub(crate) tokens: Vec<SpannedToken>,
 	pub(crate) pos: usize,
 	steps: Cell<usize>,
-	pub errors: Vec<ParseError>,
 }
 
-impl<'src, 'ast> Parser<'src, 'ast> {
-	pub fn from_source(src: &'src str, ast: &'ast mut AstRepo) -> Self {
-		Self::with_offset(src, 0, ast)
+impl<'src, 'a> Parser<'src, 'a> {
+	pub fn from_source(src: &'src str, ast: &'a mut AstRepo, diag: &'a mut DiagBag) -> Self {
+		Self::with_offset(src, 0, ast, diag)
 	}
 
-	pub fn with_offset(src: &'src str, base_offset: u32, ast: &'ast mut AstRepo) -> Self {
+	pub fn with_offset(
+		src: &'src str,
+		base_offset: u32,
+		ast: &'a mut AstRepo,
+		diag: &'a mut DiagBag,
+	) -> Self {
 		let mut tokens = Vec::new();
-		let mut errors = Vec::new();
 
 		for (tok, raw_span) in Token::lexer(src).spanned() {
 			let span = Span::new(
@@ -51,10 +50,7 @@ impl<'src, 'ast> Parser<'src, 'ast> {
 			);
 			match tok {
 				Ok(kind) => tokens.push(SpannedToken { kind, span }),
-				Err(()) => errors.push(ParseError {
-					message: format!("unexpected token `{}`", &src[raw_span]),
-					span,
-				}),
+				Err(()) => diag.err(format!("unexpected token `{}`", &src[raw_span]), span),
 			}
 		}
 
@@ -67,11 +63,11 @@ impl<'src, 'ast> Parser<'src, 'ast> {
 		Self {
 			src,
 			ast,
+			diag,
 			base_offset,
 			tokens,
 			pos: 0,
 			steps: Cell::new(0),
-			errors,
 		}
 	}
 
@@ -172,10 +168,7 @@ impl<'src, 'ast> Parser<'src, 'ast> {
 	}
 
 	pub(crate) fn error_at(&mut self, msg: impl Into<String>, span: Span) {
-		self.errors.push(ParseError {
-			message: msg.into(),
-			span,
-		});
+		self.diag.err(msg, span);
 	}
 
 	/// Advances until any token in `stop_set` or `Eof` is reached.
