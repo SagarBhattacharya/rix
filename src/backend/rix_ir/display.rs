@@ -71,6 +71,7 @@ impl Display for RixInstr {
 	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
 		match self {
 			Self::Const { dst, lit } => write!(f, "{dst} = const {}", fmt_tagged(*lit)),
+			Self::StrConst { dst, str_idx } => write!(f, "{dst} = str @str.{str_idx}"),
 			Self::SlotLoad { dst, slot } => write!(f, "{dst} = load {slot}"),
 			Self::SlotStore { slot, val } => write!(f, "store {slot}, {val}"),
 			Self::Unary { dst, op, operand } => write!(f, "{dst} = {op} {operand}"),

@@ -1,3 +1,5 @@
+use crate::{HeapHeader, HeapKind};
+
 #[repr(transparent)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tagged(pub i64);
@@ -42,6 +44,15 @@ impl Tagged {
 	#[inline]
 	pub const fn is_int(self) -> bool {
 		(self.0 & 1) != 0
+	}
+
+	#[inline]
+	pub fn is_str(self) -> bool {
+		if !self.is_ptr() {
+			return false;
+		}
+		let header = unsafe { *self.as_ptr::<HeapHeader>() };
+		header.kind() == Some(HeapKind::Str)
 	}
 
 	#[inline]

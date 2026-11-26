@@ -1,10 +1,16 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RuntimeFn {
 	Print,
+	StrNew,
+	Add
 }
 
 impl RuntimeFn {
-	pub const ALL: &[Self] = &[Self::Print];
+	pub const BUILTINS: &[Self] = &[
+		Self::Print,
+		Self::StrNew,
+		Self::Add,
+	];
 
 	/// Maps a built-in identifier in `.rix` source to a runtime intrinsic.
 	/// Internal helpers (like `rix_alloc`) return `None` here so user code can't call them directly.
@@ -19,6 +25,8 @@ impl RuntimeFn {
 	pub const fn symbol(self) -> &'static str {
 		match self {
 			Self::Print => "rix_print",
+			Self::StrNew => "rix_str_new",
+			Self::Add => "rix_add",
 		}
 	}
 
@@ -26,6 +34,8 @@ impl RuntimeFn {
 	pub const fn arity(self) -> usize {
 		match self {
 			Self::Print => 1,
+			Self::StrNew => 2,
+			Self::Add => 2,
 		}
 	}
 }

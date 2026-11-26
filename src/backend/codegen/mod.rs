@@ -1,4 +1,5 @@
-use qbe::{Block, Cmp, Function, Instr, Linkage, Module, Type, Value};
+use indexmap::IndexSet;
+use qbe::{Block, Cmp, DataDef, DataItem, Function, Instr, Linkage, Module, Type, Value};
 use rix_abi::{RuntimeFn, Tagged};
 
 use crate::backend::rix_ir::{
@@ -9,18 +10,41 @@ use crate::backend::rix_ir::{
 #[must_use]
 pub fn emit_qbe(module: &RixModule) -> String {
 	let mut qbe_mod = Module::new();
+
+	for (idx, lit) in module.string_literals.iter().enumerate() {
+		qbe_mod.add_data(emit_string_data(idx, lit));
+	}
+
 	for proc in &module.functions {
-		qbe_mod.add_function(QbeFnEmitter::emit_procedure(proc));
+		qbe_mod.add_function(QbeFnEmitter::emit_procedure(
+			proc,
+			&module.string_literals
+		));
 	}
 	qbe_mod.to_string()
 }
 
-struct QbeFnEmitter {
-	temp_idx: u32,
+fn emit_string_data(idx: usize, lit: &str) -> DataDef {
+	let mut items: Vec<(Type, DataItem)> = lit
+		.as_bytes()
+		.iter()
+		.map(|&b| (Type::Byte, DataItem::Const(u64::from(b))))
+		.collect();
+	items.push((Type::Byte, DataItem::Const(0)));
+
+	DataDef::new(Linkage::private(), str_symbol(idx), None, items)
 }
 
-impl QbeFnEmitter {
-	fn emit_procedure(proc: &RixProcedure) -> Function {
+struct QbeFnEmitter<'a> {
+	temp_idx: u32,
+	strings: &'a IndexSet<String>,
+}
+
+impl<'a> QbeFnEmitter<'a> {
+	fn emit_procedure(
+		proc: &RixProcedure,
+		strings: &'a IndexSet<String>,
+	) -> Function {
 		let params = proc
 			.params
 			.iter()
@@ -34,7 +58,7 @@ impl QbeFnEmitter {
 			Some(Type::Long),
 		);
 
-		let mut emitter = Self { temp_idx: 0 };
+		let mut emitter = Self { temp_idx: 0, strings };
 
 		for (i, bb) in proc.blocks.iter().enumerate() {
 			let qbb = qfn.add_block(block_label(bb.id));
@@ -90,6 +114,18 @@ impl QbeFnEmitter {
 					val_reg(*dst),
 					Type::Long,
 					Instr::Copy(Value::Const(lit.0 as u64)),
+				);
+			}
+			RixInstr::StrConst { dst, str_idx } => {
+				let byte_len = self.strings[*str_idx].len() as u64;
+				let args = vec![
+					(Type::Long, Value::Global(str_symbol(*str_idx))),
+					(Type::Long, Value::Const(byte_len)),
+				];
+				qbb.assign_instr(
+					val_reg(*dst),
+					Type::Long,
+					Instr::Call(RuntimeFn::StrNew.symbol().to_string(), args, None),
 				);
 			}
 			RixInstr::SlotLoad { dst, slot } => {
@@ -269,4 +305,9 @@ fn slot_reg(s: SlotId) -> Value {
 #[inline]
 fn block_label(b: BlockId) -> String {
 	format!("b{}", b.0)
+}
+
+#[inline]
+fn str_symbol(idx: usize) -> String {
+	format!("str.{idx}")
 }

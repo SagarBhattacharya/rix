@@ -13,6 +13,12 @@ impl RixProcedureBuilder<'_> {
 		match &expr.kind {
 			ExprKind::Int(i) => Ok(self.emit_const(Tagged::tag_int(*i))),
 			ExprKind::Bool(b) => Ok(self.emit_const(Tagged::tag_bool(*b))),
+			ExprKind::Str(s) => {
+				let str_idx = self.intern_string(s.clone());
+				let dst = self.ids.next_value();
+				self.emit(RixInstr::StrConst { dst, str_idx });
+				Ok(dst)
+			}
 
 			ExprKind::Ident(name) => match self.scopes.resolve(name) {
 				Some(Binding::Immutable(val)) => Ok(val),
@@ -46,6 +52,17 @@ impl RixProcedureBuilder<'_> {
 			ExprKind::Binary { lhs, op, rhs } => match op {
 				BinaryOp::And => self.lower_short_circuit(lhs, rhs, true),
 				BinaryOp::Or => self.lower_short_circuit(lhs, rhs, false),
+				BinaryOp::Add => {
+					let lhs = self.lower_expr(lhs)?;
+					let rhs = self.lower_expr(rhs)?;
+					let dst = self.ids.next_value();
+					self.emit(RixInstr::RuntimeCall {
+						dst,
+						func: RuntimeFn::Add,
+						args: vec![lhs, rhs],
+					});
+					Ok(dst)
+				}
 				_ => {
 					let lhs = self.lower_expr(lhs)?;
 					let rhs = self.lower_expr(rhs)?;
@@ -174,17 +191,33 @@ impl RixProcedureBuilder<'_> {
 		};
 
 		let rhs = self.lower_expr(value)?;
-		let stored = if op == AssignOp::Assign { rhs } else {
-			let prev = self.ids.next_value();
-			self.emit(RixInstr::SlotLoad { dst: prev, slot });
+		let stored = match op {
+			AssignOp::Assign => rhs,
+			AssignOp::AddAssign => {
+				let prev = self.ids.next_value();
+				self.emit(RixInstr::SlotLoad { dst: prev, slot });
 
-			let dst = self.ids.next_value();
-			self.emit(RixInstr::Binary {
-				dst, lhs: prev, rhs,
-				op: compound_binop(op),
-			});
+				let dst = self.ids.next_value();
+				self.emit(RixInstr::RuntimeCall {
+					dst,
+					func: RuntimeFn::Add,
+					args: vec![prev, rhs],
+				});
 
-			dst
+				dst
+			},
+			_ => {
+				let prev = self.ids.next_value();
+				self.emit(RixInstr::SlotLoad { dst: prev, slot });
+
+				let dst = self.ids.next_value();
+				self.emit(RixInstr::Binary {
+					dst, lhs: prev, rhs,
+					op: compound_binop(op),
+				});
+
+				dst
+			}
 		};
 
 		self.emit(RixInstr::SlotStore { slot, val: stored });

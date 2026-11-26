@@ -1,0 +1,20 @@
+fn banner(lang: Str, slice: Int, ok: Bool) -> Str {
+	var msg = "=== ${lang} | Slice ${slice} ===";
+	msg += "\nStatus: ${if ok { "OK" } else { "FAIL" }}";
+	msg
+}
+
+fn main() -> Int {
+	final name = "rix";
+	final empty = "";
+	final a = 20;
+	final b = 22;
+
+	print(banner(name, 2, true));
+	print("Plain: " + empty + "concat works");
+	print("Ident interp: $name");
+	print("Expr interp: ${a} + ${b} = ${a + b}");
+	print("Escapes: \"quoted\" and \$literal");
+
+	0
+}

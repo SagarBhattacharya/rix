@@ -46,6 +46,7 @@ pub struct RixBasicBlock {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RixInstr {
 	Const { dst: ValueId, lit: Tagged },
+	StrConst { dst: ValueId, str_idx: usize },
 	SlotLoad { dst: ValueId, slot: SlotId },
 	SlotStore { slot: SlotId, val: ValueId },
 	Unary {
