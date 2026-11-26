@@ -2,7 +2,7 @@ use crate::frontend::ast::{FnDecl, FnSig, Param, Span, TypeAnn};
 use crate::frontend::lexer::Token;
 use crate::frontend::parser::engine::Parser;
 
-impl<'src> Parser<'src> {
+impl<'src> Parser<'src, '_> {
 	/// `FnDecl = "fn" IDENT "(" [ ParamList ] ")" [ "->" Type ] Block ;`
 	pub(crate) fn parse_fn_decl(&mut self) -> Result<FnDecl, ()> {
 		let start = self.expect(Token::Fn, "expected `fn`")?.span;

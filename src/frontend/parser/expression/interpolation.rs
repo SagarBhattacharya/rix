@@ -1,11 +1,11 @@
-use crate::frontend::ast::{BinaryOp, Expr, ExprKind, Span};
+use crate::frontend::ast::{BinaryOp, ExprId, ExprKind, Span};
 use crate::frontend::parser::engine::Parser;
 use crate::frontend::parser::engine::shared::unescape_literal;
 
-impl<'src> Parser<'src> {
+impl Parser<'_, '_> {
 	/// Parses `"..."` and desugars `$ident` / `${expr}` segments into `+` concatenations
 	/// while preserving exact byte offsets for interpolated expressions and diagnostics.
-	pub(crate) fn parse_string_expr(&mut self) -> Result<Expr, ()> {
+	pub(crate) fn parse_string_expr(&mut self) -> Result<ExprId, ()> {
 		let lit_span = self.bump().span;
 		let raw = self.slice(lit_span);
 		if raw.len() < 2 || !raw.ends_with('"') {
@@ -32,7 +32,7 @@ impl<'src> Parser<'src> {
 			}
 
 			if bytes[i] == b'$' && bytes.get(i + 1) == Some(&b'{') {
-				flush_text_part(&mut parts, &mut text_buf, base, chunk_start, i as u32);
+				self.flush_text_part(&mut parts, &mut text_buf, base, chunk_start, i as u32);
 				let (expr, next_i) = self.parse_interp_hole(inner, base, i, lit_span.end)?;
 				parts.push(expr);
 				i = next_i;
@@ -41,8 +41,8 @@ impl<'src> Parser<'src> {
 			}
 
 			if bytes[i] == b'$' && bytes.get(i + 1).copied().is_some_and(is_ident_start) {
-				flush_text_part(&mut parts, &mut text_buf, base, chunk_start, i as u32);
-				let (expr, next_i) = parse_interp_ident(inner, base, i);
+				self.flush_text_part(&mut parts, &mut text_buf, base, chunk_start, i as u32);
+				let (expr, next_i) = self.parse_interp_ident(inner, base, i);
 				parts.push(expr);
 				i = next_i;
 				chunk_start = i as u32;
@@ -55,10 +55,10 @@ impl<'src> Parser<'src> {
 		}
 
 		if !text_buf.is_empty() || parts.is_empty() {
-			flush_text_part(&mut parts, &mut text_buf, base, chunk_start, bytes.len() as u32);
+			self.flush_text_part(&mut parts, &mut text_buf, base, chunk_start, bytes.len() as u32);
 		}
 
-		Ok(join_concat_parts(parts, lit_span))
+		Ok(self.join_concat_parts(parts, lit_span))
 	}
 
 	fn parse_interp_hole(
@@ -67,7 +67,7 @@ impl<'src> Parser<'src> {
 		base: u32,
 		dollar_idx: usize,
 		lit_end: u32,
-	) -> Result<(Expr, usize), ()> {
+	) -> Result<(ExprId, usize), ()> {
 		let expr_start = dollar_idx + 2;
 		let Some(close_idx) = scan_interpolated_brace(inner.as_bytes(), expr_start) else {
 			self.error_at(
@@ -78,7 +78,7 @@ impl<'src> Parser<'src> {
 		};
 
 		let expr_src = &inner[expr_start..close_idx];
-		let mut sub_parser = Parser::with_offset(expr_src, base + expr_start as u32);
+		let mut sub_parser = Parser::with_offset(expr_src, base + expr_start as u32, self.ast);
 		let sub_expr = sub_parser.parse_expr();
 
 		let has_errors = !sub_parser.errors.is_empty();
@@ -89,30 +89,58 @@ impl<'src> Parser<'src> {
 
 		Ok((sub_expr?, close_idx + 1))
 	}
-}
 
-fn flush_text_part(parts: &mut Vec<Expr>, buf: &mut String, base: u32, start: u32, end: u32) {
-	if !buf.is_empty() || parts.is_empty() {
-		parts.push(Expr {
-			kind: ExprKind::Str(unescape_literal(buf)),
-			span: Span::new(base + start, base + end),
-		});
-		buf.clear();
+	fn flush_text_part(
+		&mut self,
+		parts: &mut Vec<ExprId>,
+		buf: &mut String,
+		base: u32,
+		start: u32,
+		end: u32,
+	) {
+		if !buf.is_empty() || parts.is_empty() {
+			let id = self.alloc_expr(
+				ExprKind::Str(unescape_literal(buf)),
+				Span::new(base + start, base + end),
+			);
+			parts.push(id);
+			buf.clear();
+		}
 	}
-}
 
-fn parse_interp_ident(inner: &str, base: u32, dollar_idx: usize) -> (Expr, usize) {
-	let bytes = inner.as_bytes();
-	let id_start = dollar_idx + 1;
-	let end = (id_start + 1..bytes.len())
-		.find(|&idx| !is_ident_continue(bytes[idx]))
-		.unwrap_or(bytes.len());
+	fn parse_interp_ident(&mut self, inner: &str, base: u32, dollar_idx: usize) -> (ExprId, usize) {
+		let bytes = inner.as_bytes();
+		let id_start = dollar_idx + 1;
+		let end = (id_start + 1..bytes.len())
+			.find(|&idx| !is_ident_continue(bytes[idx]))
+			.unwrap_or(bytes.len());
 
-	let expr = Expr {
-		kind: ExprKind::Ident(inner[id_start..end].to_string()),
-		span: Span::new(base + dollar_idx as u32, base + end as u32),
-	};
-	(expr, end)
+		let id = self.alloc_expr(
+			ExprKind::Ident(inner[id_start..end].to_string()),
+			Span::new(base + dollar_idx as u32, base + end as u32),
+		);
+		(id, end)
+	}
+
+	fn join_concat_parts(&mut self, parts: Vec<ExprId>, fallback_span: Span) -> ExprId {
+		let mut iter = parts.into_iter();
+		let Some(mut acc) = iter.next() else {
+			return self.alloc_expr(ExprKind::Str(String::new()), fallback_span);
+		};
+
+		for next in iter {
+			let span = self.ast[acc].span.merge(self.ast[next].span);
+			acc = self.alloc_expr(
+				ExprKind::Binary {
+					lhs: acc,
+					op: BinaryOp::Add,
+					rhs: next,
+				},
+				span,
+			);
+		}
+		acc
+	}
 }
 
 /// Finds the matching `}` for `${...}` starting at `start`, accounting for nested braces
@@ -143,26 +171,6 @@ fn scan_interpolated_brace(bytes: &[u8], start: usize) -> Option<usize> {
 		}
 	}
 	None
-}
-
-fn join_concat_parts(parts: Vec<Expr>, fallback_span: Span) -> Expr {
-	parts
-		.into_iter()
-		.reduce(|acc, next| {
-			let span = acc.span.merge(next.span);
-			Expr {
-				kind: ExprKind::Binary {
-					lhs: Box::new(acc),
-					op: BinaryOp::Add,
-					rhs: Box::new(next),
-				},
-				span,
-			}
-		})
-		.unwrap_or(Expr {
-			kind: ExprKind::Str(String::new()),
-			span: fallback_span,
-		})
 }
 
 #[inline]

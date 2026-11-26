@@ -10,6 +10,7 @@ use thiserror::Error;
 
 use rix::backend::codegen::emit_qbe;
 use rix::backend::rix_ir::lower::{LowerError, RixModuleBuilder};
+use rix::frontend::ast::AstRepo;
 use rix::frontend::parser::engine::{ParseError, Parser};
 
 #[derive(CliParser)]
@@ -144,7 +145,9 @@ fn compile_source(
 	emit_ir: bool,
 	emit_ssa: bool,
 ) -> Result<PathBuf, CompileError> {
-	let mut parser = Parser::from_source(src);
+	let mut ast = AstRepo::new();
+	let mut parser = Parser::from_source(src, &mut ast);
+	
 	let program = parser.parse_program();
 	if !parser.errors.is_empty() {
 		render_parse_errors(filename, src, &parser.errors);
@@ -152,7 +155,7 @@ fn compile_source(
 	}
 
 	let module_builder = RixModuleBuilder::new();
-	let ir_module = module_builder.lower(&program).map_err(|err| {
+	let ir_module = module_builder.lower(&ast, &program).map_err(|err| {
 		render_lower_error(filename, src, &err);
 		CompileError::LowerFailed
 	})?;

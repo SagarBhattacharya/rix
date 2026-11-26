@@ -4,6 +4,7 @@ use std::process::Command;
 
 use rix::backend::codegen::emit_qbe;
 use rix::backend::rix_ir::lower::RixModuleBuilder;
+use rix::frontend::ast::AstRepo;
 use rix::frontend::parser::engine::Parser;
 
 #[test]
@@ -39,13 +40,15 @@ fn slice_1_examples_compile_and_run() {
 		let src = fs::read_to_string(&src_path)
 			.unwrap_or_else(|e| panic!("failed to read {}: {e}", src_path.display()));
 
-		let mut parser = Parser::from_source(&src);
+		let mut ast = AstRepo::new();
+		let mut parser = Parser::from_source(&src, &mut ast);
 		let program = parser.parse_program();
 		assert!(parser.errors.is_empty(), "parse errors in {slug}: {:?}", parser.errors);
 
 		let module_builder = RixModuleBuilder::new();
-		let ir_module = module_builder.lower(&program)
+		let ir_module = module_builder.lower(&ast, &program)
 			.unwrap_or_else(|e| panic!("lower error in {slug}: {:?}", e));
+		
 		let qbe_il = emit_qbe(&ir_module);
 
 		let ssa_path = work_dir.join(format!("{slug}.ssa"));

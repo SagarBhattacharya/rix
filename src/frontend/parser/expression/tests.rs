@@ -1,22 +1,23 @@
-use crate::frontend::ast::{BinaryOp, Expr, ExprKind};
+use crate::frontend::ast::{AstRepo, BinaryOp, ExprId, ExprKind};
 use crate::frontend::parser::engine::Parser;
 
-fn parse_expr_ok(src: &str) -> Expr {
-	let mut parser = Parser::from_source(src);
+fn parse_expr_ok(src: &str) -> (AstRepo, ExprId) {
+	let mut ast = AstRepo::new();
+	let mut parser = Parser::from_source(src, &mut ast);
 	let expr = parser.parse_expr().expect("expected valid expression");
 	assert!(parser.errors.is_empty(), "unexpected errors: {:?}", parser.errors);
-	expr
+	(ast, expr)
 }
 
 #[test]
 fn respects_precedence_and_left_associativity() {
 	// 10 - 3 - 2 == 5  -->  (((10 - 3) - 2) == 5)
-	let expr = parse_expr_ok("10 - 3 - 2 == 5");
+	let (ast, expr) = parse_expr_ok("10 - 3 - 2 == 5");
 	let ExprKind::Binary {
 		op: BinaryOp::Eq,
 		lhs,
 		..
-	} = expr.kind
+	} = ast[expr].kind
 	else {
 		panic!("expected `==` at root");
 	};
@@ -24,12 +25,12 @@ fn respects_precedence_and_left_associativity() {
 		op: BinaryOp::Sub,
 		lhs: inner,
 		..
-	} = lhs.kind
+	} = ast[lhs].kind
 	else {
 		panic!("expected left-associative `-`");
 	};
 	assert!(matches!(
-		inner.kind,
+		ast[inner].kind,
 		ExprKind::Binary {
 			op: BinaryOp::Sub,
 			..
@@ -40,19 +41,19 @@ fn respects_precedence_and_left_associativity() {
 #[test]
 fn binds_postfix_tighter_than_unary() {
 	// -a.b(c)?[0]  -->  -( (((a.b(c))?)[0]) )
-	let expr = parse_expr_ok("-a.b(c)?[0]");
-	let ExprKind::Unary { expr: inner, .. } = expr.kind else {
+	let (ast, expr) = parse_expr_ok("-a.b(c)?[0]");
+	let ExprKind::Unary { expr: inner, .. } = ast[expr].kind else {
 		panic!("expected unary `-` at root");
 	};
-	let ExprKind::Index { object, .. } = inner.kind else {
+	let ExprKind::Index { object, .. } = ast[inner].kind else {
 		panic!("expected index inside unary");
 	};
-	assert!(matches!(object.kind, ExprKind::Try(_)));
+	assert!(matches!(ast[object].kind, ExprKind::Try(_)));
 }
 
 #[test]
 fn expr_ctx_suppresses_and_restores_struct_init() {
-	let expr = parse_expr_ok(
+	let (ast, expr) = parse_expr_ok(
 		r"
 			if ready {
 					Point { x: 1, y: 2 }.x
@@ -63,14 +64,14 @@ fn expr_ctx_suppresses_and_restores_struct_init() {
 			}
 		",
 	);
-	assert!(matches!(expr.kind, ExprKind::If { .. }));
+	assert!(matches!(ast[expr].kind, ExprKind::If { .. }));
 }
 
 #[test]
 fn desugars_interpolated_strings_and_preserves_error_offsets() {
-	let ok = parse_expr_ok(r#""Hello, ${match ok { true => "a", false => "b" }} ($id)\n""#);
+	let (ast, ok) = parse_expr_ok(r#""Hello, ${match ok { true => "a", false => "b" }} ($id)\n""#);
 	assert!(matches!(
-		ok.kind,
+		ast[ok].kind,
 		ExprKind::Binary {
 			op: BinaryOp::Add,
 			..
@@ -78,7 +79,8 @@ fn desugars_interpolated_strings_and_preserves_error_offsets() {
 	));
 
 	let src = r#""prefix ${1 + } suffix""#;
-	let mut parser = Parser::from_source(src);
+	let mut err_ast = AstRepo::new();
+	let mut parser = Parser::from_source(src, &mut err_ast);
 	assert!(parser.parse_expr().is_err());
 	assert_eq!(parser.errors.len(), 1);
 	assert_eq!(parser.errors[0].span.start as usize, src.find('}').unwrap());

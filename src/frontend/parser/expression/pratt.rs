@@ -1,4 +1,4 @@
-use crate::frontend::ast::{BinaryOp, Expr, ExprKind, UnaryOp};
+use crate::frontend::ast::{BinaryOp, ExprId, ExprKind, UnaryOp};
 use crate::frontend::lexer::Token;
 use crate::frontend::parser::engine::Parser;
 
@@ -67,19 +67,19 @@ fn prefix_op(tok: Token) -> Option<UnaryOp> {
 	}
 }
 
-impl<'src> Parser<'src> {
+impl Parser<'_, '_> {
 	/// `Expr = OrExpr ;`
-	pub fn parse_expr(&mut self) -> Result<Expr, ()> {
+	pub fn parse_expr(&mut self) -> Result<ExprId, ()> {
 		self.parse_bp(Prec::Lowest as u8, ExprCtx::NORMAL)
 	}
 
 	/// Parses an expression while suppressing `Ident { ... }` struct literals
 	/// (used in `if`, `while`, `for`, and `match` headers).
-	pub(crate) fn parse_expr_no_struct(&mut self) -> Result<Expr, ()> {
+	pub(crate) fn parse_expr_no_struct(&mut self) -> Result<ExprId, ()> {
 		self.parse_bp(Prec::Lowest as u8, ExprCtx::NO_STRUCT)
 	}
 
-	fn parse_bp(&mut self, min_bp: u8, ctx: ExprCtx) -> Result<Expr, ()> {
+	fn parse_bp(&mut self, min_bp: u8, ctx: ExprCtx) -> Result<ExprId, ()> {
 		let mut lhs = self.parse_prefix(ctx)?;
 
 		loop {
@@ -88,11 +88,8 @@ impl<'src> Parser<'src> {
 					break;
 				}
 				let q = self.bump();
-				let span = lhs.span.merge(q.span);
-				lhs = Expr {
-					kind: ExprKind::Try(Box::new(lhs)),
-					span,
-				};
+				let span = self.ast[lhs].span.merge(q.span);
+				lhs = self.alloc_expr(ExprKind::Try(lhs), span);
 				continue;
 			}
 
@@ -113,35 +110,25 @@ impl<'src> Parser<'src> {
 
 			self.bump();
 			let rhs = self.parse_bp(prec.right_bp(), ctx)?;
-			let span = lhs.span.merge(rhs.span);
-			lhs = Expr {
-				kind: ExprKind::Binary {
-					lhs: Box::new(lhs),
-					op,
-					rhs: Box::new(rhs),
-				},
+			let span = self.ast[lhs].span.merge(self.ast[rhs].span);
+			lhs = self.alloc_expr(
+				ExprKind::Binary { lhs, op, rhs },
 				span,
-			};
+			);
 		}
 
 		Ok(lhs)
 	}
 
 	/// `UnaryExpr = ( "-" | "!" | "move" ) UnaryExpr | PostfixExpr ;`
-	fn parse_prefix(&mut self, ctx: ExprCtx) -> Result<Expr, ()> {
+	fn parse_prefix(&mut self, ctx: ExprCtx) -> Result<ExprId, ()> {
 		let Some(op) = prefix_op(self.curr()) else {
 			return self.parse_primary(ctx);
 		};
 
 		let start = self.bump().span;
 		let expr = self.parse_bp(Prec::Unary.right_bp(), ctx)?;
-		let span = start.merge(expr.span);
-		Ok(Expr {
-			kind: ExprKind::Unary {
-				op,
-				expr: Box::new(expr),
-			},
-			span,
-		})
+		let span = start.merge(self.ast[expr].span);
+		Ok(self.alloc_expr(ExprKind::Unary { op, expr }, span))
 	}
 }

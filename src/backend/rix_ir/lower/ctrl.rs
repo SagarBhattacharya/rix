@@ -1,15 +1,15 @@
 use crate::backend::rix_ir::lower::LowerError;
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::{RixPhi, RixTerm, ValueId};
-use crate::frontend::ast::{Block, Expr};
+use crate::frontend::ast::{Block, ExprId};
 use rix_abi::Tagged;
 
 impl RixProcedureBuilder<'_> {
 	pub(super) fn lower_if(
 		&mut self,
-		cond: &Expr,
+		cond: ExprId,
 		then_branch: &Block,
-		else_branch: Option<&Expr>,
+		else_branch: Option<ExprId>,
 	) -> Result<ValueId, LowerError> {
 		let cond_val = self.lower_expr(cond)?;
 		let then_bb = self.new_block("if.then");
@@ -32,10 +32,10 @@ impl RixProcedureBuilder<'_> {
 
 		self.switch_to(else_bb);
 		let else_val = match else_branch {
-			Some(expr) => self.lower_expr(expr)?,
+			Some(expr_id) => self.lower_expr(expr_id)?,
 			None => self.emit_const(Tagged::UNIT),
 		};
-		
+
 		if !self.is_terminated() {
 			incoming.push((self.current_id(), else_val));
 			self.seal_block(RixTerm::Jump(join_bb.id()));
@@ -47,15 +47,15 @@ impl RixProcedureBuilder<'_> {
 
 		let dst = self.ids.next_value();
 		join_bb.push_phi(RixPhi { dst, incoming });
-		
+
 		self.switch_to(join_bb);
 		Ok(dst)
 	}
 
 	pub(super) fn lower_short_circuit(
 		&mut self,
-		lhs: &Expr,
-		rhs: &Expr,
+		lhs: ExprId,
+		rhs: ExprId,
 		is_and: bool,
 	) -> Result<ValueId, LowerError> {
 		let lhs_val = self.lower_expr(lhs)?;
@@ -75,7 +75,7 @@ impl RixProcedureBuilder<'_> {
 		self.switch_to(rhs_bb);
 		let rhs_val = self.lower_expr(rhs)?;
 		let mut incoming = vec![(lhs_end_bb, lhs_val)];
-		
+
 		if !self.is_terminated() {
 			incoming.push((self.current_id(), rhs_val));
 			self.seal_block(RixTerm::Jump(join_id));
@@ -89,7 +89,7 @@ impl RixProcedureBuilder<'_> {
 
 	pub(super) fn lower_while(
 		&mut self,
-		cond: &Expr,
+		cond: ExprId,
 		body: &Block
 	) -> Result<(), LowerError> {
 		let cond_bb = self.new_block("while.cond");
@@ -112,13 +112,13 @@ impl RixProcedureBuilder<'_> {
 		});
 
 		self.loops.push(cond_id, exit_id);
-		
+
 		self.switch_to(body_bb);
 		self.lower_block(body)?;
 		if !self.is_terminated() {
 			self.seal_block(RixTerm::Jump(cond_id));
 		}
-		
+
 		self.loops.pop();
 		self.switch_to(exit_bb);
 		Ok(())

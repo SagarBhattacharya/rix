@@ -1,12 +1,12 @@
-use crate::frontend::ast::{EnumInitPayload, Expr, ExprKind, FieldInit, Span};
+use crate::frontend::ast::{EnumInitPayload, ExprId, ExprKind, FieldInit, Span};
 use crate::frontend::lexer::Token;
 use crate::frontend::parser::engine::Parser;
 use crate::frontend::parser::engine::shared::{IdentHead, Literal};
 use crate::frontend::parser::expression::pratt::ExprCtx;
 
-impl<'src> Parser<'src> {
+impl Parser<'_, '_> {
 	/// `PostfixOp = "(" [ ArgList ] ")" | "." IDENT [ "(" [ ArgList ] ")" ] | "[" Expr "]" ;`
-	pub(crate) fn parse_postfix(&mut self, lhs: Expr) -> Result<Expr, ()> {
+	pub(crate) fn parse_postfix(&mut self, lhs: ExprId) -> Result<ExprId, ()> {
 		match self.curr() {
 			Token::LParen => self.parse_call_postfix(lhs),
 			Token::Dot => self.parse_dot_postfix(lhs),
@@ -15,37 +15,34 @@ impl<'src> Parser<'src> {
 		}
 	}
 
-	fn parse_call_postfix(&mut self, lhs: Expr) -> Result<Expr, ()> {
-		let start = lhs.span.start;
+	fn parse_call_postfix(&mut self, lhs: ExprId) -> Result<ExprId, ()> {
+		let start = self.ast[lhs].span.start;
 		self.bump();
 		let (args, end) = self.parse_delimited(
 			Token::RParen,
 			"expected `)` after arguments",
 			Self::parse_expr,
 		)?;
-		Ok(Expr {
-			kind: ExprKind::Call {
-				callee: Box::new(lhs),
-				args,
-			},
-			span: Span::new(start, end),
-		})
+		Ok(self.alloc_expr(
+			ExprKind::Call { callee: lhs, args },
+			Span::new(start, end),
+		))
 	}
 
-	fn parse_dot_postfix(&mut self, lhs: Expr) -> Result<Expr, ()> {
-		let start = lhs.span.start;
+	fn parse_dot_postfix(&mut self, lhs: ExprId) -> Result<ExprId, ()> {
+		let start = self.ast[lhs].span.start;
 		self.bump();
 		let (member, member_span) =
 			self.expect_ident("expected field or method name after `.`")?;
 
 		if !self.eat(Token::LParen) {
-			return Ok(Expr {
-				kind: ExprKind::FieldAccess {
-					object: Box::new(lhs),
+			return Ok(self.alloc_expr(
+				ExprKind::FieldAccess {
+					object: lhs,
 					field: member,
 				},
-				span: Span::new(start, member_span.end),
-			});
+				Span::new(start, member_span.end),
+			));
 		}
 
 		let (args, end) = self.parse_delimited(
@@ -53,31 +50,29 @@ impl<'src> Parser<'src> {
 			"expected `)` after method arguments",
 			Self::parse_expr,
 		)?;
-		Ok(Expr {
-			kind: ExprKind::MethodCall {
-				receiver: Box::new(lhs),
+		Ok(self.alloc_expr(
+			ExprKind::MethodCall {
+				receiver: lhs,
 				method: member,
 				args,
 			},
-			span: Span::new(start, end),
-		})
+			Span::new(start, end),
+		))
 	}
 
-	fn parse_index_postfix(&mut self, lhs: Expr) -> Result<Expr, ()> {
+	fn parse_index_postfix(&mut self, lhs: ExprId) -> Result<ExprId, ()> {
 		self.bump();
 		let index = self.parse_expr()?;
 		let close = self.expect(Token::RBracket, "expected `]` after index")?;
-		Ok(Expr {
-			span: lhs.span.merge(close.span),
-			kind: ExprKind::Index {
-				object: Box::new(lhs),
-				index: Box::new(index),
-			},
-		})
+		let span = self.ast[lhs].span.merge(close.span);
+		Ok(self.alloc_expr(
+			ExprKind::Index { object: lhs, index },
+			span,
+		))
 	}
 
 	/// `PrimaryExpr = Literal | "(" Expr ")" | ListLit | IdentInit | Block | IfExpr | MatchExpr | "self" ;`
-	pub(crate) fn parse_primary(&mut self, ctx: ExprCtx) -> Result<Expr, ()> {
+	pub(crate) fn parse_primary(&mut self, ctx: ExprCtx) -> Result<ExprId, ()> {
 		if self.at(Token::Str) {
 			return self.parse_string_expr();
 		}
@@ -89,7 +84,7 @@ impl<'src> Parser<'src> {
 				Literal::Bool(b) => ExprKind::Bool(b),
 				Literal::Str(s) => ExprKind::Str(s),
 			};
-			return Ok(Expr { kind, span });
+			return Ok(self.alloc_expr(kind, span));
 		}
 
 		match self.curr() {
@@ -98,10 +93,8 @@ impl<'src> Parser<'src> {
 				// Parentheses create a clear delimiter, so struct literals are allowed inside.
 				let inner = self.parse_expr()?;
 				let close = self.expect(Token::RParen, "expected `)`")?;
-				Ok(Expr {
-					kind: inner.kind,
-					span: open.span.merge(close.span),
-				})
+				let kind = self.ast[inner].kind.clone();
+				Ok(self.alloc_expr(kind, open.span.merge(close.span)))
 			}
 			Token::LBracket => {
 				let start = self.bump().span.start;
@@ -110,28 +103,19 @@ impl<'src> Parser<'src> {
 					"expected `]` after list literal",
 					Self::parse_expr,
 				)?;
-				Ok(Expr {
-					kind: ExprKind::List(items),
-					span: Span::new(start, end),
-				})
+				Ok(self.alloc_expr(ExprKind::List(items), Span::new(start, end)))
 			}
 			Token::Ident => self.parse_ident_expr(ctx),
 			Token::LBrace => {
 				let block = self.parse_block()?;
 				let span = block.span;
-				Ok(Expr {
-					kind: ExprKind::Block(block),
-					span,
-				})
+				Ok(self.alloc_expr(ExprKind::Block(block), span))
 			}
 			Token::If => self.parse_if_expr(),
 			Token::Match => self.parse_match_expr(),
 			Token::SelfLower => {
 				let tok = self.bump();
-				Ok(Expr {
-					kind: ExprKind::Ident("self".to_string()),
-					span: tok.span,
-				})
+				Ok(self.alloc_expr(ExprKind::Ident("self".to_string()), tok.span))
 			}
 			_ => {
 				self.error_here("expected expression");
@@ -140,55 +124,52 @@ impl<'src> Parser<'src> {
 		}
 	}
 
-	fn parse_ident_expr(&mut self, ctx: ExprCtx) -> Result<Expr, ()> {
+	fn parse_ident_expr(&mut self, ctx: ExprCtx) -> Result<ExprId, ()> {
 		let start = self.span().start;
 		match self.parse_ident_head(ctx.allow_struct, Self::parse_expr, Self::parse_field_init)? {
-			IdentHead::Plain { name, span } => Ok(Expr {
-				kind: ExprKind::Ident(name),
-				span,
-			}),
-			IdentHead::Struct { name, fields, end } => Ok(Expr {
-				kind: ExprKind::StructInit { name, fields },
-				span: Span::new(start, end),
-			}),
+			IdentHead::Plain { name, span } => Ok(self.alloc_expr(ExprKind::Ident(name), span)),
+			IdentHead::Struct { name, fields, end } => Ok(self.alloc_expr(
+				ExprKind::StructInit { name, fields },
+				Span::new(start, end),
+			)),
 			IdentHead::EnumUnit {
 				enum_name,
 				variant,
 				end,
-			} => Ok(Expr {
-				kind: ExprKind::EnumInit {
+			} => Ok(self.alloc_expr(
+				ExprKind::EnumInit {
 					enum_name,
 					variant,
 					payload: EnumInitPayload::Unit,
 				},
-				span: Span::new(start, end),
-			}),
+				Span::new(start, end),
+			)),
 			IdentHead::EnumTuple {
 				enum_name,
 				variant,
 				items,
 				end,
-			} => Ok(Expr {
-				kind: ExprKind::EnumInit {
+			} => Ok(self.alloc_expr(
+				ExprKind::EnumInit {
 					enum_name,
 					variant,
 					payload: EnumInitPayload::Tuple(items),
 				},
-				span: Span::new(start, end),
-			}),
+				Span::new(start, end),
+			)),
 			IdentHead::EnumStruct {
 				enum_name,
 				variant,
 				fields,
 				end,
-			} => Ok(Expr {
-				kind: ExprKind::EnumInit {
+			} => Ok(self.alloc_expr(
+				ExprKind::EnumInit {
 					enum_name,
 					variant,
 					payload: EnumInitPayload::Struct(fields),
 				},
-				span: Span::new(start, end),
-			}),
+				Span::new(start, end),
+			)),
 		}
 	}
 
@@ -197,7 +178,7 @@ impl<'src> Parser<'src> {
 		let (name, name_span) = self.expect_ident("expected field name")?;
 		self.expect(Token::Colon, "expected `:` after field name")?;
 		let value = self.parse_expr()?;
-		let span = name_span.merge(value.span);
+		let span = name_span.merge(self.ast[value].span);
 		Ok(FieldInit { name, value, span })
 	}
 }

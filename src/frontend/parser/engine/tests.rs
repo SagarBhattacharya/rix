@@ -1,4 +1,4 @@
-use crate::frontend::ast::Span;
+use crate::frontend::ast::{AstRepo, Span};
 use crate::frontend::lexer::Token;
 use crate::frontend::parser::engine::Parser;
 use crate::frontend::parser::engine::recovery::{ITEM_RECOVERY, TokenSet};
@@ -15,7 +15,8 @@ fn token_set_matches_exact_members() {
 
 #[test]
 fn with_offset_shifts_token_and_error_spans() {
-	let parser = Parser::with_offset("fn @", 100);
+	let mut ast = AstRepo::new();
+	let parser = Parser::with_offset("fn @", 100, &mut ast);
 	assert_eq!(parser.span(), Span::new(100, 102));
 	assert_eq!(parser.errors.len(), 1);
 	assert_eq!(parser.errors[0].span, Span::new(103, 104));
@@ -23,7 +24,8 @@ fn with_offset_shifts_token_and_error_spans() {
 
 #[test]
 fn recover_from_advances_past_stuck_token_and_stops_at_boundary() {
-	let mut parser = Parser::from_source("123 junk fn ok() {}");
+	let mut ast = AstRepo::new();
+	let mut parser = Parser::from_source("123 junk fn ok() {}", &mut ast);
 	parser.recover_from(0, ITEM_RECOVERY, false);
 	assert_eq!(parser.curr(), Token::Fn);
 
@@ -35,7 +37,8 @@ fn recover_from_advances_past_stuck_token_and_stops_at_boundary() {
 
 #[test]
 fn parses_delimited_lists_and_nested_type_annotations() {
-	let mut parser = Parser::from_source("Map[Str, List[Int]]");
+	let mut ast = AstRepo::new();
+	let mut parser = Parser::from_source("Map[Str, List[Int]]", &mut ast);
 	let ty = parser.parse_type_ann().expect("expected valid type annotation");
 	assert!(parser.errors.is_empty());
 	assert_eq!(ty.name, "Map");

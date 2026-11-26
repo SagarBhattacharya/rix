@@ -1,11 +1,11 @@
-use crate::frontend::ast::{EnumPatternPayload, FieldPattern, Pattern, PatternKind, Span};
+use crate::frontend::ast::{EnumPatternPayload, FieldPattern, PatternId, PatternKind, Span};
 use crate::frontend::lexer::Token;
 use crate::frontend::parser::engine::Parser;
 use crate::frontend::parser::engine::shared::{IdentHead, Literal};
 
-impl<'src> Parser<'src> {
+impl Parser<'_, '_> {
 	/// `Pattern = "_" | Literal | "-" ( INT | FLOAT ) | EnumPattern | StructPattern | IDENT ;`
-	pub fn parse_pattern(&mut self) -> Result<Pattern, ()> {
+	pub fn parse_pattern(&mut self) -> Result<PatternId, ()> {
 		if let Some((lit, span)) = self.try_parse_literal() {
 			let kind = match lit {
 				Literal::Int(v) => PatternKind::Int(v),
@@ -13,16 +13,13 @@ impl<'src> Parser<'src> {
 				Literal::Bool(b) => PatternKind::Bool(b),
 				Literal::Str(s) => PatternKind::Str(s),
 			};
-			return Ok(Pattern { kind, span });
+			return Ok(self.alloc_pattern(kind, span));
 		}
 
 		match self.curr() {
 			Token::Underscore => {
 				let tok = self.bump();
-				Ok(Pattern {
-					kind: PatternKind::Wildcard,
-					span: tok.span,
-				})
+				Ok(self.alloc_pattern(PatternKind::Wildcard, tok.span))
 			}
 			Token::Minus => self.parse_negative_pattern(),
 			Token::Ident => self.parse_ident_pattern(),
@@ -33,22 +30,16 @@ impl<'src> Parser<'src> {
 		}
 	}
 
-	fn parse_negative_pattern(&mut self) -> Result<Pattern, ()> {
+	fn parse_negative_pattern(&mut self) -> Result<PatternId, ()> {
 		let start = self.bump().span;
 		match self.curr() {
 			Token::Int(v) => {
 				let tok = self.bump();
-				Ok(Pattern {
-					kind: PatternKind::Int(-v),
-					span: start.merge(tok.span),
-				})
+				Ok(self.alloc_pattern(PatternKind::Int(-v), start.merge(tok.span)))
 			}
 			Token::Float(v) => {
 				let tok = self.bump();
-				Ok(Pattern {
-					kind: PatternKind::Float(-v),
-					span: start.merge(tok.span),
-				})
+				Ok(self.alloc_pattern(PatternKind::Float(-v), start.merge(tok.span)))
 			}
 			_ => {
 				self.error_here("expected number after `-` in pattern");
@@ -57,55 +48,52 @@ impl<'src> Parser<'src> {
 		}
 	}
 
-	fn parse_ident_pattern(&mut self) -> Result<Pattern, ()> {
+	fn parse_ident_pattern(&mut self) -> Result<PatternId, ()> {
 		let start = self.span().start;
 		match self.parse_ident_head(true, Self::parse_pattern, Self::parse_field_pattern)? {
-			IdentHead::Plain { name, span } => Ok(Pattern {
-				kind: PatternKind::Ident(name),
-				span,
-			}),
-			IdentHead::Struct { name, fields, end } => Ok(Pattern {
-				kind: PatternKind::Struct { name, fields },
-				span: Span::new(start, end),
-			}),
+			IdentHead::Plain { name, span } => Ok(self.alloc_pattern(PatternKind::Ident(name), span)),
+			IdentHead::Struct { name, fields, end } => Ok(self.alloc_pattern(
+				PatternKind::Struct { name, fields },
+				Span::new(start, end),
+			)),
 			IdentHead::EnumUnit {
 				enum_name,
 				variant,
 				end,
-			} => Ok(Pattern {
-				kind: PatternKind::Enum {
+			} => Ok(self.alloc_pattern(
+				PatternKind::Enum {
 					enum_name,
 					variant,
 					payload: EnumPatternPayload::Unit,
 				},
-				span: Span::new(start, end),
-			}),
+				Span::new(start, end),
+			)),
 			IdentHead::EnumTuple {
 				enum_name,
 				variant,
 				items,
 				end,
-			} => Ok(Pattern {
-				kind: PatternKind::Enum {
+			} => Ok(self.alloc_pattern(
+				PatternKind::Enum {
 					enum_name,
 					variant,
 					payload: EnumPatternPayload::Tuple(items),
 				},
-				span: Span::new(start, end),
-			}),
+				Span::new(start, end),
+			)),
 			IdentHead::EnumStruct {
 				enum_name,
 				variant,
 				fields,
 				end,
-			} => Ok(Pattern {
-				kind: PatternKind::Enum {
+			} => Ok(self.alloc_pattern(
+				PatternKind::Enum {
 					enum_name,
 					variant,
 					payload: EnumPatternPayload::Struct(fields),
 				},
-				span: Span::new(start, end),
-			}),
+				Span::new(start, end),
+			)),
 		}
 	}
 
@@ -116,7 +104,7 @@ impl<'src> Parser<'src> {
 			.eat(Token::Colon)
 			.then(|| self.parse_pattern())
 			.transpose()?;
-		let end = pattern.as_ref().map_or(name_span.end, |pat| pat.span.end);
+		let end = pattern.map_or(name_span.end, |pat| self.ast[pat].span.end);
 
 		Ok(FieldPattern {
 			name,

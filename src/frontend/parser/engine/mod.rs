@@ -4,7 +4,9 @@ pub mod shared;
 #[cfg(test)]
 mod tests;
 
-use crate::frontend::ast::Span;
+use crate::frontend::ast::{
+	AstRepo, ExprId, ExprKind, ItemId, ItemKind, PatternId, PatternKind, Span, StmtId, StmtKind,
+};
 use crate::frontend::lexer::Token;
 use logos::Logos;
 use recovery::TokenSet;
@@ -23,8 +25,9 @@ pub struct ParseError {
 }
 
 #[derive(Debug)]
-pub struct Parser<'src> {
+pub struct Parser<'src, 'ast> {
 	pub(crate) src: &'src str,
+	pub(crate) ast: &'ast mut AstRepo,
 	pub(crate) base_offset: u32,
 	pub(crate) tokens: Vec<SpannedToken>,
 	pub(crate) pos: usize,
@@ -32,12 +35,12 @@ pub struct Parser<'src> {
 	pub errors: Vec<ParseError>,
 }
 
-impl<'src> Parser<'src> {
-	pub fn from_source(src: &'src str) -> Self {
-		Self::with_offset(src, 0)
+impl<'src, 'ast> Parser<'src, 'ast> {
+	pub fn from_source(src: &'src str, ast: &'ast mut AstRepo) -> Self {
+		Self::with_offset(src, 0, ast)
 	}
 
-	pub fn with_offset(src: &'src str, base_offset: u32) -> Self {
+	pub fn with_offset(src: &'src str, base_offset: u32, ast: &'ast mut AstRepo) -> Self {
 		let mut tokens = Vec::new();
 		let mut errors = Vec::new();
 
@@ -63,12 +66,33 @@ impl<'src> Parser<'src> {
 
 		Self {
 			src,
+			ast,
 			base_offset,
 			tokens,
 			pos: 0,
 			steps: Cell::new(0),
 			errors,
 		}
+	}
+
+	#[inline]
+	pub(crate) fn alloc_item(&mut self, kind: ItemKind, span: Span) -> ItemId {
+		self.ast.alloc_item(kind, span)
+	}
+
+	#[inline]
+	pub(crate) fn alloc_stmt(&mut self, kind: StmtKind, span: Span) -> StmtId {
+		self.ast.alloc_stmt(kind, span)
+	}
+
+	#[inline]
+	pub(crate) fn alloc_expr(&mut self, kind: ExprKind, span: Span) -> ExprId {
+		self.ast.alloc_expr(kind, span)
+	}
+
+	#[inline]
+	pub(crate) fn alloc_pattern(&mut self, kind: PatternKind, span: Span) -> PatternId {
+		self.ast.alloc_pattern(kind, span)
 	}
 
 	#[inline]

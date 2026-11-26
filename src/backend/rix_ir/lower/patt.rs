@@ -5,7 +5,7 @@ use rix_abi::Tagged;
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::lower::{LowerError, VariantShape};
 use crate::backend::rix_ir::{BlockId, IrBinOp, RixInstr, RixPhi, RixTerm, ValueId};
-use crate::frontend::ast::{EnumInitPayload, EnumPatternPayload, Expr, MatchArm, Pattern, PatternKind, Span};
+use crate::frontend::ast::{EnumInitPayload, EnumPatternPayload, ExprId, MatchArm, PatternId, PatternKind, Span};
 
 impl RixProcedureBuilder<'_> {
 	pub(super) fn lower_enum_init(
@@ -43,7 +43,7 @@ impl RixProcedureBuilder<'_> {
 						span,
 					});
 				}
-				for e in exprs {
+				for &e in exprs {
 					slot_values.push(self.lower_expr(e)?);
 				}
 			}
@@ -66,7 +66,7 @@ impl RixProcedureBuilder<'_> {
 							span: init.span,
 						});
 					}
-					evaluated.insert(init.name.clone(), self.lower_expr(&init.value)?);
+					evaluated.insert(init.name.clone(), self.lower_expr(init.value)?);
 				}
 				if provided.len() != field_names.len() {
 					return Err(LowerError {
@@ -112,7 +112,7 @@ impl RixProcedureBuilder<'_> {
 
 	pub(super) fn lower_match(
 		&mut self,
-		scrutinee: &Expr,
+		scrutinee: ExprId,
 		arms: &[MatchArm],
 		span: Span,
 	) -> Result<ValueId, LowerError> {
@@ -133,11 +133,11 @@ impl RixProcedureBuilder<'_> {
 			let (arm_id, next_id) = (arm_bb.id(), next_bb.id());
 
 			self.scopes.push_scope();
-			self.lower_pattern(target, &arm.pattern, next_id)?;
+			self.lower_pattern(target, arm.pattern, next_id)?;
 			self.seal_block(RixTerm::Jump(arm_id));
 
 			self.switch_to(arm_bb);
-			let arm_val = self.lower_expr(&arm.body)?;
+			let arm_val = self.lower_expr(arm.body)?;
 			self.scopes.pop_scope();
 
 			if !self.is_terminated() {
@@ -167,9 +167,10 @@ impl RixProcedureBuilder<'_> {
 	fn lower_pattern(
 		&mut self,
 		val: ValueId,
-		pattern: &Pattern,
+		pattern_id: PatternId,
 		on_fail: BlockId,
 	) -> Result<(), LowerError> {
+		let pattern = &self.ast[pattern_id];
 		match &pattern.kind {
 			PatternKind::Wildcard => Ok(()),
 
@@ -220,7 +221,7 @@ impl RixProcedureBuilder<'_> {
 						field_str_idx,
 					});
 
-					match &fp.pattern {
+					match fp.pattern {
 						Some(sub_pat) => self.lower_pattern(field_val, sub_pat, on_fail)?,
 						None => {
 							if self.scopes.is_declared_in_current(&fp.name) {
@@ -278,7 +279,7 @@ impl RixProcedureBuilder<'_> {
 								span: pattern.span,
 							});
 						}
-						for (idx, sub_pat) in sub_pats.iter().enumerate() {
+						for (idx, &sub_pat) in sub_pats.iter().enumerate() {
 							let item_val = self.ids.next_value();
 							self.emit(RixInstr::EnumSlotGet {
 								dst: item_val,
@@ -307,7 +308,7 @@ impl RixProcedureBuilder<'_> {
 								val,
 								slot_idx: slot_idx as u16,
 							});
-							match &fp.pattern {
+							match fp.pattern {
 								Some(sub_pat) => self.lower_pattern(field_val, sub_pat, on_fail)?,
 								None => {
 									if self.scopes.is_declared_in_current(&fp.name) {

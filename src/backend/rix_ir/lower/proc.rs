@@ -5,8 +5,10 @@ use crate::backend::rix_ir::utils::scope::ScopeManager;
 use crate::backend::rix_ir::{BlockId, RixBasicBlock, RixInstr, RixModule, RixPhi, RixProcedure, RixTerm, ValueId};
 use rix_abi::Tagged;
 use crate::backend::rix_ir::lower::CollectedItems;
+use crate::frontend::ast::AstRepo;
 
 pub struct RixProcedureBuilder<'a> {
+	pub(super) ast: &'a AstRepo,
 	pub(super) module: &'a mut RixModule,
 	pub(super) collections: &'a CollectedItems,
 	pub(super) name: String,
@@ -20,12 +22,13 @@ pub struct RixProcedureBuilder<'a> {
 
 impl<'a> RixProcedureBuilder<'a> {
 	pub fn new(
+		ast: &'a AstRepo,
 		module: &'a mut RixModule,
 		collections: &'a CollectedItems,
 		name: String,
 	) -> RixProcedureBuilder<'a> {
 		Self {
-			module, name, collections,
+			ast, module, name, collections,
 			params: Vec::new(),
 			ids: ProcedureIdCounter::new(),
 			blocks: Vec::new(),
@@ -64,7 +67,7 @@ impl RixProcedureBuilder<'_> {
 		let (idx, _) = self.module.string_literals.insert_full(value);
 		idx
 	}
-	
+
 	#[inline]
 	pub(super) fn new_block(
 		&mut self,

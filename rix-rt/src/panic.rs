@@ -90,6 +90,10 @@ impl<const N: usize> Write for StackWriter<N> {
 }
 
 #[cfg(not(test))]
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_eh_personality() {}
+
+#[cfg(not(test))]
 #[panic_handler]
 fn panic_handler(info: &core::panic::PanicInfo<'_>) -> ! {
 	abort_with_fmt(format_args!("internal panic: {info}"))

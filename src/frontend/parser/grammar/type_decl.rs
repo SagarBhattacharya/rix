@@ -1,5 +1,5 @@
 use crate::frontend::ast::{
-	EnumDecl, FieldDef, ImplBlock, Item, ItemKind,
+	EnumDecl, FieldDef, ImplBlock, ItemId, ItemKind,
 	Program, Span, StructDecl, TraitDecl,
 	VariantDef, VariantKind,
 };
@@ -7,7 +7,7 @@ use crate::frontend::lexer::Token;
 use crate::frontend::parser::engine::Parser;
 use crate::frontend::parser::engine::recovery::{ITEM_RECOVERY, MEMBER_RECOVERY};
 
-impl<'src> Parser<'src> {
+impl Parser<'_, '_> {
 	/// `Program = { Item } EOF ;`
 	pub fn parse_program(&mut self) -> Program {
 		let mut items = Vec::new();
@@ -18,30 +18,30 @@ impl<'src> Parser<'src> {
 	}
 
 	/// `Item = FnDecl | StructDecl | EnumDecl | TraitDecl | ImplBlock ;`
-	fn parse_item(&mut self) -> Item {
+	fn parse_item(&mut self) -> ItemId {
 		let start_pos = self.pos;
 		let start = self.span().start;
 
 		let res = match self.curr() {
-			Token::Fn => self.parse_fn_decl().map(|f| Item {
-				span: f.span,
-				kind: ItemKind::Fn(f),
+			Token::Fn => self.parse_fn_decl().map(|f| {
+				let span = f.span;
+				self.alloc_item(ItemKind::Fn(f), span)
 			}),
-			Token::Struct => self.parse_struct_decl().map(|s| Item {
-				span: s.span,
-				kind: ItemKind::Struct(s),
+			Token::Struct => self.parse_struct_decl().map(|s| {
+				let span = s.span;
+				self.alloc_item(ItemKind::Struct(s), span)
 			}),
-			Token::Enum => self.parse_enum_decl().map(|e| Item {
-				span: e.span,
-				kind: ItemKind::Enum(e),
+			Token::Enum => self.parse_enum_decl().map(|e| {
+				let span = e.span;
+				self.alloc_item(ItemKind::Enum(e), span)
 			}),
-			Token::Trait => self.parse_trait_decl().map(|t| Item {
-				span: t.span,
-				kind: ItemKind::Trait(t),
+			Token::Trait => self.parse_trait_decl().map(|t| {
+				let span = t.span;
+				self.alloc_item(ItemKind::Trait(t), span)
 			}),
-			Token::Impl => self.parse_impl_block().map(|i| Item {
-				span: i.span,
-				kind: ItemKind::Impl(i),
+			Token::Impl => self.parse_impl_block().map(|i| {
+				let span = i.span;
+				self.alloc_item(ItemKind::Impl(i), span)
 			}),
 			_ => {
 				self.error_here(
@@ -53,10 +53,8 @@ impl<'src> Parser<'src> {
 
 		res.unwrap_or_else(|()| {
 			self.recover_from(start_pos, ITEM_RECOVERY, false);
-			Item {
-				kind: ItemKind::Error,
-				span: Span::new(start, self.prev_span().end.max(start)),
-			}
+			let end = self.prev_span().end.max(start);
+			self.alloc_item(ItemKind::Error, Span::new(start, end))
 		})
 	}
 

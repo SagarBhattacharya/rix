@@ -38,7 +38,7 @@ pub(crate) enum IdentHead<T, F> {
 	},
 }
 
-impl Parser<'_> {
+impl Parser<'_, '_> {
 	/// Attempts to consume a primitive literal (`INT | FLOAT | BOOL | STR`).
 	pub(crate) fn try_parse_literal(&mut self) -> Option<(Literal, Span)> {
 		let lit = match self.curr() {

@@ -4,7 +4,7 @@ use rix_abi::RuntimeFn;
 
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::{RixModule, RixTerm, StructLayout};
-use crate::frontend::ast::{EnumDecl, ItemKind, Param, Program, Span, StructDecl, VariantKind};
+use crate::frontend::ast::{AstRepo, EnumDecl, ItemKind, Param, Program, Span, StructDecl, VariantKind};
 
 mod proc;
 mod expr;
@@ -68,17 +68,19 @@ impl RixModuleBuilder {
 
 	pub fn lower(
 		mut self,
+		ast: &AstRepo,
 		program: &Program,
 	) -> Result<RixModule, LowerError> {
-		let collected = self.collect_top_level(program)?;
+		let collected = self.collect_top_level(ast, program)?;
 
-		for item in &program.items {
-			let ItemKind::Fn(decl) = &item.kind else {
+		for &item_id in &program.items {
+			let ItemKind::Fn(decl) = &ast[item_id].kind else {
 				continue;
 			};
 
 			let func = {
 				let mut builder = RixProcedureBuilder::new(
+					ast,
 					&mut self.module,
 					&collected,
 					decl.name.clone(),
@@ -118,12 +120,13 @@ impl RixModuleBuilder {
 		Ok(self.module)
 	}
 
-	fn collect_top_level(&mut self, program: &Program) -> Result<CollectedItems, LowerError> {
+	fn collect_top_level(&mut self, ast: &AstRepo, program: &Program) -> Result<CollectedItems, LowerError> {
 		let mut fn_arities = HashMap::new();
 		let mut struct_defs = HashMap::new();
 		let mut enum_defs = HashMap::new();
 
-		for item in &program.items {
+		for &item_id in &program.items {
+			let item = &ast[item_id];
 			match &item.kind {
 				ItemKind::Fn(decl) => {
 					if RuntimeFn::from_builtin_name(&decl.name).is_some() {

@@ -1,27 +1,10 @@
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Span {
-	pub start: u32,
-	pub end: u32,
-}
+mod repo;
 
-impl Span {
-	#[inline]
-	pub const fn new(start: u32, end: u32) -> Self {
-		Self { start, end }
-	}
-
-	#[inline]
-	pub const fn merge(self, other: Self) -> Self {
-		Self {
-			start: self.start,
-			end: other.end,
-		}
-	}
-}
+pub use repo::*;
 
 #[derive(Debug, Clone)]
 pub struct Program {
-	pub items: Vec<Item>,
+	pub items: Vec<ItemId>,
 }
 
 // --- Optional Gradual-Typing Annotations ---
@@ -132,8 +115,8 @@ pub struct ImplBlock {
 
 #[derive(Debug, Clone)]
 pub struct Block {
-	pub stmts: Vec<Stmt>,
-	pub tail_expr: Option<Box<Expr>>,
+	pub stmts: Vec<StmtId>,
+	pub tail_expr: Option<ExprId>,
 	pub span: Span,
 }
 
@@ -149,26 +132,26 @@ pub enum StmtKind {
 		is_final: bool,
 		name: String,
 		type_ann: Option<TypeAnn>,
-		init: Expr,
+		init: ExprId,
 	},
 	Assign {
-		target: Expr,
+		target: ExprId,
 		op: AssignOp,
-		value: Expr,
+		value: ExprId,
 	},
 	While {
-		cond: Expr,
+		cond: ExprId,
 		body: Block,
 	},
 	For {
 		binding: String,
-		iter: Expr,
+		iter: ExprId,
 		body: Block,
 	},
-	Return(Option<Expr>),
+	Return(Option<ExprId>),
 	Break,
 	Continue,
-	Expr(Expr),
+	Expr(ExprId),
 	Error,
 }
 
@@ -196,35 +179,35 @@ pub enum ExprKind {
 	Bool(bool),
 	Str(String),
 	Ident(String),
-	List(Vec<Expr>),
+	List(Vec<ExprId>),
 
 	Unary {
 		op: UnaryOp,
-		expr: Box<Expr>,
+		expr: ExprId,
 	},
 	Binary {
-		lhs: Box<Expr>,
+		lhs: ExprId,
 		op: BinaryOp,
-		rhs: Box<Expr>,
+		rhs: ExprId,
 	},
-	Try(Box<Expr>),
+	Try(ExprId),
 
 	Call {
-		callee: Box<Expr>,
-		args: Vec<Expr>,
+		callee: ExprId,
+		args: Vec<ExprId>,
 	},
 	MethodCall {
-		receiver: Box<Expr>,
+		receiver: ExprId,
 		method: String,
-		args: Vec<Expr>,
+		args: Vec<ExprId>,
 	},
 	FieldAccess {
-		object: Box<Expr>,
+		object: ExprId,
 		field: String,
 	},
 	Index {
-		object: Box<Expr>,
-		index: Box<Expr>,
+		object: ExprId,
+		index: ExprId,
 	},
 
 	StructInit {
@@ -239,12 +222,12 @@ pub enum ExprKind {
 
 	Block(Block),
 	If {
-		cond: Box<Expr>,
+		cond: ExprId,
 		then_branch: Block,
-		else_branch: Option<Box<Expr>>,
+		else_branch: Option<ExprId>,
 	},
 	Match {
-		scrutinee: Box<Expr>,
+		scrutinee: ExprId,
 		arms: Vec<MatchArm>,
 	},
 
@@ -278,21 +261,21 @@ pub enum BinaryOp {
 #[derive(Debug, Clone)]
 pub struct FieldInit {
 	pub name: String,
-	pub value: Expr,
+	pub value: ExprId,
 	pub span: Span,
 }
 
 #[derive(Debug, Clone)]
 pub enum EnumInitPayload {
 	Unit,
-	Tuple(Vec<Expr>),
+	Tuple(Vec<ExprId>),
 	Struct(Vec<FieldInit>),
 }
 
 #[derive(Debug, Clone)]
 pub struct MatchArm {
-	pub pattern: Pattern,
-	pub body: Expr,
+	pub pattern: PatternId,
+	pub body: ExprId,
 	pub span: Span,
 }
 
@@ -327,13 +310,13 @@ pub enum PatternKind {
 #[derive(Debug, Clone)]
 pub struct FieldPattern {
 	pub name: String,
-	pub pattern: Option<Pattern>,
+	pub pattern: Option<PatternId>,
 	pub span: Span,
 }
 
 #[derive(Debug, Clone)]
 pub enum EnumPatternPayload {
 	Unit,
-	Tuple(Vec<Pattern>),
+	Tuple(Vec<PatternId>),
 	Struct(Vec<FieldPattern>),
 }

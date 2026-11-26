@@ -2,14 +2,15 @@ use crate::backend::rix_ir::lower::LowerError;
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::utils::Binding;
 use crate::backend::rix_ir::{IrBinOp, IrUnaryOp, RixInstr, ValueId};
-use crate::frontend::ast::{AssignOp, BinaryOp, Expr, ExprKind, UnaryOp};
+use crate::frontend::ast::{AssignOp, BinaryOp, ExprId, ExprKind, UnaryOp};
 use rix_abi::{RuntimeFn, Tagged};
 
 impl RixProcedureBuilder<'_> {
-	pub(super) fn lower_expr(
+	pub fn lower_expr(
 		&mut self,
-		expr: &Expr
+		expr_id: ExprId
 	) -> Result<ValueId, LowerError> {
+		let expr = &self.ast[expr_id];
 		match &expr.kind {
 			ExprKind::Int(i) => Ok(self.emit_const(Tagged::tag_int(*i))),
 			ExprKind::Bool(b) => Ok(self.emit_const(Tagged::tag_bool(*b))),
@@ -34,7 +35,7 @@ impl RixProcedureBuilder<'_> {
 			},
 
 			ExprKind::Unary { op, expr: inner } => {
-				let operand = self.lower_expr(inner)?;
+				let operand = self.lower_expr(*inner)?;
 				let ir_op = match op {
 					UnaryOp::Neg => IrUnaryOp::Neg,
 					UnaryOp::Not => IrUnaryOp::Not,
@@ -47,14 +48,14 @@ impl RixProcedureBuilder<'_> {
 					operand,
 				});
 				Ok(dst)
-			},
+			}
 
 			ExprKind::Binary { lhs, op, rhs } => match op {
-				BinaryOp::And => self.lower_short_circuit(lhs, rhs, true),
-				BinaryOp::Or => self.lower_short_circuit(lhs, rhs, false),
+				BinaryOp::And => self.lower_short_circuit(*lhs, *rhs, true),
+				BinaryOp::Or => self.lower_short_circuit(*lhs, *rhs, false),
 				BinaryOp::Add => {
-					let lhs = self.lower_expr(lhs)?;
-					let rhs = self.lower_expr(rhs)?;
+					let lhs = self.lower_expr(*lhs)?;
+					let rhs = self.lower_expr(*rhs)?;
 					let dst = self.ids.next_value();
 					self.emit(RixInstr::RuntimeCall {
 						dst,
@@ -64,23 +65,26 @@ impl RixProcedureBuilder<'_> {
 					Ok(dst)
 				}
 				_ => {
-					let lhs = self.lower_expr(lhs)?;
-					let rhs = self.lower_expr(rhs)?;
+					let lhs = self.lower_expr(*lhs)?;
+					let rhs = self.lower_expr(*rhs)?;
 					let dst = self.ids.next_value();
 
 					self.emit(RixInstr::Binary {
-						dst, lhs, rhs,
-						op: map_binop(*op)
+						dst,
+						lhs,
+						rhs,
+						op: map_binop(*op),
 					});
 					Ok(dst)
 				}
 			},
 
 			ExprKind::Call { callee, args } => {
-				let ExprKind::Ident(fn_name) = &callee.kind else {
+				let callee_node = &self.ast[*callee];
+				let ExprKind::Ident(fn_name) = &callee_node.kind else {
 					return Err(LowerError {
 						message: "indirect calls are unsupported in Slice 1".into(),
-						span: callee.span,
+						span: callee_node.span,
 					});
 				};
 
@@ -98,7 +102,7 @@ impl RixProcedureBuilder<'_> {
 
 					let lowered_args = args
 						.iter()
-						.map(|arg| self.lower_expr(arg))
+						.map(|&arg| self.lower_expr(arg))
 						.collect::<Result<Vec<_>, _>>()?;
 
 					let dst = self.ids.next_value();
@@ -113,7 +117,7 @@ impl RixProcedureBuilder<'_> {
 				let Some(&expected_arity) = self.collections.fn_arities.get(fn_name) else {
 					return Err(LowerError {
 						message: format!("undefined function `{fn_name}`"),
-						span: callee.span,
+						span: callee_node.span,
 					});
 				};
 
@@ -129,7 +133,7 @@ impl RixProcedureBuilder<'_> {
 
 				let lowered_args = args
 					.iter()
-					.map(|arg| self.lower_expr(arg))
+					.map(|&arg| self.lower_expr(arg))
 					.collect::<Result<Vec<_>, _>>()?;
 
 				let dst = self.ids.next_value();
@@ -152,7 +156,7 @@ impl RixProcedureBuilder<'_> {
 				cond,
 				then_branch,
 				else_branch,
-			} => self.lower_if(cond, then_branch, else_branch.as_deref()),
+			} => self.lower_if(*cond, then_branch, *else_branch),
 
 			ExprKind::StructInit { name, fields } => {
 				let Some(info) = self.collections.struct_defs.get(name) else {
@@ -179,7 +183,7 @@ impl RixProcedureBuilder<'_> {
 							span: field.span,
 						});
 					}
-					let val = self.lower_expr(&field.value)?;
+					let val = self.lower_expr(field.value)?;
 					lowered_fields.push((field.name.clone(), val));
 				}
 
@@ -217,7 +221,7 @@ impl RixProcedureBuilder<'_> {
 			}
 
 			ExprKind::FieldAccess { object, field } => {
-				let obj = self.lower_expr(object)?;
+				let obj = self.lower_expr(*object)?;
 				let field_str_idx = self.intern_string(field.clone());
 				let dst = self.ids.next_value();
 				self.emit(RixInstr::FieldGet {
@@ -235,7 +239,7 @@ impl RixProcedureBuilder<'_> {
 			} => self.lower_enum_init(enum_name, variant, payload, expr.span),
 
 			ExprKind::Match { scrutinee, arms } =>
-				self.lower_match(scrutinee, arms, expr.span),
+				self.lower_match(*scrutinee, arms, expr.span),
 
 			_ => Err(LowerError {
 				message: "unsupported expression in Slice 1".into(),
@@ -246,10 +250,11 @@ impl RixProcedureBuilder<'_> {
 
 	pub(super) fn lower_assign(
 		&mut self,
-		target: &Expr,
+		target_id: ExprId,
 		op: AssignOp,
-		value: &Expr,
+		value_id: ExprId,
 	) -> Result<(), LowerError> {
+		let target = &self.ast[target_id];
 		match &target.kind {
 			ExprKind::Ident(name) => {
 				let slot = match self.scopes.resolve(name) {
@@ -268,7 +273,7 @@ impl RixProcedureBuilder<'_> {
 					}
 				};
 
-				let rhs = self.lower_expr(value)?;
+				let rhs = self.lower_expr(value_id)?;
 				let stored = if op == AssignOp::Assign {
 					rhs
 				} else {
@@ -282,9 +287,9 @@ impl RixProcedureBuilder<'_> {
 			}
 
 			ExprKind::FieldAccess { object, field } => {
-				let obj = self.lower_expr(object)?;
+				let obj = self.lower_expr(*object)?;
 				let field_str_idx = self.intern_string(field.clone());
-				let rhs = self.lower_expr(value)?;
+				let rhs = self.lower_expr(value_id)?;
 
 				let stored = if op == AssignOp::Assign {
 					rhs
