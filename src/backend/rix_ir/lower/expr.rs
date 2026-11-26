@@ -110,7 +110,7 @@ impl RixProcedureBuilder<'_> {
 					return Ok(dst);
 				}
 
-				let Some(&expected_arity) = self.fn_arities.get(fn_name) else {
+				let Some(&expected_arity) = self.collections.fn_arities.get(fn_name) else {
 					return Err(LowerError {
 						message: format!("undefined function `{fn_name}`"),
 						span: callee.span,
@@ -154,6 +154,80 @@ impl RixProcedureBuilder<'_> {
 				else_branch,
 			} => self.lower_if(cond, then_branch, else_branch.as_deref()),
 
+			ExprKind::StructInit { name, fields } => {
+				let Some(info) = self.collections.struct_defs.get(name) else {
+					return Err(LowerError {
+						message: format!("undefined struct `{name}`"),
+						span: expr.span,
+					});
+				};
+				let (type_id, declared_fields) = (info.type_id, info.fields.clone());
+
+				let mut seen = std::collections::HashSet::with_capacity(fields.len());
+				let mut lowered_fields = Vec::with_capacity(fields.len());
+
+				for field in fields {
+					if !declared_fields.contains(&field.name) {
+						return Err(LowerError {
+							message: format!("struct `{name}` has no field `{}`", field.name),
+							span: field.span,
+						});
+					}
+					if !seen.insert(field.name.clone()) {
+						return Err(LowerError {
+							message: format!("field `{}` specified more than once", field.name),
+							span: field.span,
+						});
+					}
+					let val = self.lower_expr(&field.value)?;
+					lowered_fields.push((field.name.clone(), val));
+				}
+
+				if seen.len() != declared_fields.len() {
+					let missing: Vec<&str> = declared_fields
+						.iter()
+						.filter(|f| !seen.contains(*f))
+						.map(String::as_str)
+						.collect();
+					return Err(LowerError {
+						message: format!("missing field(s) in `{name}` initializer: {}", missing.join(", ")),
+						span: expr.span,
+					});
+				}
+
+				let obj = self.ids.next_value();
+				self.emit(RixInstr::StructNew {
+					dst: obj,
+					type_id,
+					field_count: declared_fields.len() as u32,
+				});
+
+				for (field_name, val) in lowered_fields {
+					let field_str_idx = self.intern_string(field_name);
+					let unused = self.ids.next_value();
+					self.emit(RixInstr::FieldSet {
+						dst: unused,
+						obj,
+						field_str_idx,
+						val,
+					});
+				}
+
+				Ok(obj)
+			}
+
+			ExprKind::FieldAccess { object, field } => {
+				let obj = self.lower_expr(object)?;
+				let field_str_idx = self.intern_string(field.clone());
+				let dst = self.ids.next_value();
+				self.emit(RixInstr::FieldGet {
+					dst,
+					obj,
+					field_str_idx,
+				});
+				Ok(dst)
+			}
+
 			_ => Err(LowerError {
 				message: "unsupported expression in Slice 1".into(),
 				span: expr.span,
@@ -165,63 +239,95 @@ impl RixProcedureBuilder<'_> {
 		&mut self,
 		target: &Expr,
 		op: AssignOp,
-		value: &Expr
+		value: &Expr,
 	) -> Result<(), LowerError> {
-		let ExprKind::Ident(name) = &target.kind else {
-			return Err(LowerError {
-				message: "only variable assignments are supported in Slice 1".into(),
-				span: target.span,
-			});
-		};
+		match &target.kind {
+			ExprKind::Ident(name) => {
+				let slot = match self.scopes.resolve(name) {
+					Some(Binding::Mutable(slot)) => slot,
+					Some(Binding::Immutable(_)) => {
+						return Err(LowerError {
+							message: format!("cannot assign to `final` variable `{name}`"),
+							span: target.span,
+						});
+					}
+					None => {
+						return Err(LowerError {
+							message: format!("undefined variable `{name}`"),
+							span: target.span,
+						});
+					}
+				};
 
-		let slot = match self.scopes.resolve(name) {
-			Some(Binding::Mutable(slot)) => slot,
-			Some(Binding::Immutable(_)) => {
-				return Err(LowerError {
-					message: format!("cannot assign to `final` variable `{name}`"),
-					span: target.span,
-				});
-			}
-			None => {
-				return Err(LowerError {
-					message: format!("undefined variable `{name}`"),
-					span: target.span,
-				});
-			}
-		};
+				let rhs = self.lower_expr(value)?;
+				let stored = if op == AssignOp::Assign {
+					rhs
+				} else {
+					let prev = self.ids.next_value();
+					self.emit(RixInstr::SlotLoad { dst: prev, slot });
+					self.emit_compound_rhs(op, prev, rhs)
+				};
 
-		let rhs = self.lower_expr(value)?;
-		let stored = match op {
-			AssignOp::Assign => rhs,
-			AssignOp::AddAssign => {
-				let prev = self.ids.next_value();
-				self.emit(RixInstr::SlotLoad { dst: prev, slot });
+				self.emit(RixInstr::SlotStore { slot, val: stored });
+				Ok(())
+			}
+
+			ExprKind::FieldAccess { object, field } => {
+				let obj = self.lower_expr(object)?;
+				let field_str_idx = self.intern_string(field.clone());
+				let rhs = self.lower_expr(value)?;
+
+				let stored = if op == AssignOp::Assign {
+					rhs
+				} else {
+					let prev = self.ids.next_value();
+					self.emit(RixInstr::FieldGet {
+						dst: prev,
+						obj,
+						field_str_idx,
+					});
+					self.emit_compound_rhs(op, prev, rhs)
+				};
 
 				let dst = self.ids.next_value();
-				self.emit(RixInstr::RuntimeCall {
+				self.emit(RixInstr::FieldSet {
 					dst,
-					func: RuntimeFn::Add,
-					args: vec![prev, rhs],
+					obj,
+					field_str_idx,
+					val: stored,
 				});
-
-				dst
-			},
-			_ => {
-				let prev = self.ids.next_value();
-				self.emit(RixInstr::SlotLoad { dst: prev, slot });
-
-				let dst = self.ids.next_value();
-				self.emit(RixInstr::Binary {
-					dst, lhs: prev, rhs,
-					op: compound_binop(op),
-				});
-
-				dst
+				Ok(())
 			}
-		};
 
-		self.emit(RixInstr::SlotStore { slot, val: stored });
-		Ok(())
+			_ => Err(LowerError {
+				message: "unsupported assignment target in Slice 3".into(),
+				span: target.span,
+			}),
+		}
+	}
+
+	fn emit_compound_rhs(
+		&mut self,
+		op: AssignOp,
+		lhs: ValueId,
+		rhs: ValueId
+	) -> ValueId {
+		let dst = self.ids.next_value();
+		if op == AssignOp::AddAssign {
+			self.emit(RixInstr::RuntimeCall {
+				dst,
+				func: RuntimeFn::Add,
+				args: vec![lhs, rhs],
+			});
+		} else {
+			self.emit(RixInstr::Binary {
+				dst,
+				lhs,
+				rhs,
+				op: compound_binop(op),
+			});
+		}
+		dst
 	}
 }
 

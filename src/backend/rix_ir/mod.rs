@@ -21,7 +21,14 @@ pub struct BlockId(pub u32);
 pub struct SlotId(pub u32);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StructLayout {
+	pub name: String,
+	pub fields: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RixModule {
+	pub structs: Vec<StructLayout>,
 	pub functions: Vec<RixProcedure>,
 	pub string_literals: IndexSet<String>,
 }
@@ -69,6 +76,22 @@ pub enum RixInstr {
 		dst: ValueId,
 		func: RuntimeFn,
 		args: Vec<ValueId>,
+	},
+	StructNew {
+		dst: ValueId,
+		type_id: u32,
+		field_count: u32,
+	},
+	FieldGet {
+		dst: ValueId,
+		obj: ValueId,
+		field_str_idx: usize,
+	},
+	FieldSet {
+		dst: ValueId,
+		obj: ValueId,
+		field_str_idx: usize,
+		val: ValueId,
 	},
 }
 

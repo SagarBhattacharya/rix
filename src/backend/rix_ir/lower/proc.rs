@@ -5,10 +5,11 @@ use crate::backend::rix_ir::utils::loops::LoopStack;
 use crate::backend::rix_ir::utils::scope::ScopeManager;
 use crate::backend::rix_ir::{BlockId, RixBasicBlock, RixInstr, RixModule, RixPhi, RixProcedure, RixTerm, ValueId};
 use rix_abi::Tagged;
+use crate::backend::rix_ir::lower::CollectedItems;
 
 pub struct RixProcedureBuilder<'a> {
 	pub(super) module: &'a mut RixModule,
-	pub(super) fn_arities: &'a HashMap<String, usize>,
+	pub(super) collections: &'a CollectedItems,
 	pub(super) name: String,
 	pub(super) params: Vec<ValueId>,
 	pub(super) ids: ProcedureIdCounter,
@@ -21,11 +22,11 @@ pub struct RixProcedureBuilder<'a> {
 impl<'a> RixProcedureBuilder<'a> {
 	pub fn new(
 		module: &'a mut RixModule,
-		fn_arities: &'a HashMap<String, usize>,
+		collections: &'a CollectedItems,
 		name: String,
 	) -> RixProcedureBuilder<'a> {
 		Self {
-			module, name, fn_arities,
+			module, name, collections,
 			params: Vec::new(),
 			ids: ProcedureIdCounter::new(),
 			blocks: Vec::new(),

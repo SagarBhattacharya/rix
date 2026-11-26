@@ -2,37 +2,104 @@ use indexmap::IndexSet;
 use qbe::{Block, Cmp, DataDef, DataItem, Function, Instr, Linkage, Module, Type, Value};
 use rix_abi::{RuntimeFn, Tagged};
 
-use crate::backend::rix_ir::{
-	BlockId, IrBinOp, IrUnaryOp, RixBasicBlock, RixInstr,
-	RixModule, RixPhi, RixProcedure, RixTerm, SlotId, ValueId,
-};
+use crate::backend::rix_ir::{BlockId, IrBinOp, IrUnaryOp, RixBasicBlock, RixInstr, RixModule, RixPhi, RixProcedure, RixTerm, SlotId, StructLayout, ValueId};
 
 #[must_use]
 pub fn emit_qbe(module: &RixModule) -> String {
 	let mut qbe_mod = Module::new();
+
+	emit_struct_tables(&mut qbe_mod, &module.structs);
 
 	for (idx, lit) in module.string_literals.iter().enumerate() {
 		qbe_mod.add_data(emit_string_data(idx, lit));
 	}
 
 	for proc in &module.functions {
-		qbe_mod.add_function(QbeFnEmitter::emit_procedure(
-			proc,
-			&module.string_literals
-		));
+		qbe_mod.add_function(
+			QbeFnEmitter::emit_procedure(proc, &module.string_literals)
+		);
 	}
 	qbe_mod.to_string()
 }
 
-fn emit_string_data(idx: usize, lit: &str) -> DataDef {
-	let mut items: Vec<(Type, DataItem)> = lit
-		.as_bytes()
+fn emit_struct_tables(qbe_mod: &mut Module, structs: &[StructLayout]) {
+	if structs.is_empty() {
+		qbe_mod.add_data(DataDef::new(
+			Linkage::public(),
+			"rix_struct_table",
+			Some(8),
+			vec![(Type::Long, DataItem::Const(0))],
+		));
+		qbe_mod.add_data(DataDef::new(
+			Linkage::public(),
+			"rix_struct_count",
+			Some(8),
+			vec![(Type::Long, DataItem::Const(0))],
+		));
+		return;
+	}
+
+	let mut desc_items = Vec::with_capacity(structs.len() * 2);
+
+	for (type_id, layout) in structs.iter().enumerate() {
+		let mut field_desc_items = Vec::with_capacity(layout.fields.len() * 2);
+
+		for (field_idx, field_name) in layout.fields.iter().enumerate() {
+			let sym = format!("sfield.{type_id}.{field_idx}");
+			qbe_mod.add_data(emit_bytes_data(&sym, field_name.as_bytes()));
+
+			field_desc_items.push((Type::Long, DataItem::Symbol(sym, None)));
+			field_desc_items.push((Type::Long, DataItem::Const(field_name.len() as u64)));
+		}
+
+		let fields_sym = format!("sfields.{type_id}");
+		let fields_data = if field_desc_items.is_empty() {
+			vec![(Type::Long, DataItem::Const(0))]
+		} else {
+			field_desc_items
+		};
+		qbe_mod.add_data(DataDef::new(
+			Linkage::private(),
+			&fields_sym,
+			Some(8),
+			fields_data,
+		));
+
+		desc_items.push((Type::Long, DataItem::Const(layout.fields.len() as u64)));
+		desc_items.push((Type::Long, DataItem::Symbol(fields_sym, None)));
+	}
+
+	qbe_mod.add_data(DataDef::new(
+		Linkage::private(),
+		"rix_struct_descs",
+		Some(8),
+		desc_items,
+	));
+	qbe_mod.add_data(DataDef::new(
+		Linkage::public(),
+		"rix_struct_table",
+		Some(8),
+		vec![(Type::Long, DataItem::Symbol("rix_struct_descs".into(), None))],
+	));
+	qbe_mod.add_data(DataDef::new(
+		Linkage::public(),
+		"rix_struct_count",
+		Some(8),
+		vec![(Type::Long, DataItem::Const(structs.len() as u64))],
+	));
+}
+
+fn emit_bytes_data(symbol: &str, bytes: &[u8]) -> DataDef {
+	let mut items: Vec<(Type, DataItem)> = bytes
 		.iter()
 		.map(|&b| (Type::Byte, DataItem::Const(u64::from(b))))
 		.collect();
 	items.push((Type::Byte, DataItem::Const(0)));
+	DataDef::new(Linkage::private(), symbol, None, items)
+}
 
-	DataDef::new(Linkage::private(), str_symbol(idx), None, items)
+fn emit_string_data(idx: usize, lit: &str) -> DataDef {
+	emit_bytes_data(&str_symbol(idx), lit.as_bytes())
 }
 
 struct QbeFnEmitter<'a> {
@@ -150,6 +217,44 @@ impl<'a> QbeFnEmitter<'a> {
 			}
 			RixInstr::RuntimeCall { dst, func, args } => {
 				self.emit_runtime_call(qbb, *dst, *func, args);
+			}
+			RixInstr::StructNew { dst, type_id, field_count } => {
+				let args = vec![
+					(Type::Long, Value::Const(u64::from(*type_id))),
+					(Type::Long, Value::Const(u64::from(*field_count))),
+				];
+				qbb.assign_instr(
+					val_reg(*dst),
+					Type::Long,
+					Instr::Call(RuntimeFn::StructNew.symbol().to_string(), args, None),
+				);
+			}
+			RixInstr::FieldGet { dst, obj, field_str_idx } => {
+				let byte_len = self.strings[*field_str_idx].len() as u64;
+				let args = vec![
+					(Type::Long, val_reg(*obj)),
+					(Type::Long, Value::Global(str_symbol(*field_str_idx))),
+					(Type::Long, Value::Const(byte_len)),
+				];
+				qbb.assign_instr(
+					val_reg(*dst),
+					Type::Long,
+					Instr::Call(RuntimeFn::FieldGet.symbol().to_string(), args, None),
+				);
+			}
+			RixInstr::FieldSet { dst, obj, field_str_idx, val } => {
+				let byte_len = self.strings[*field_str_idx].len() as u64;
+				let args = vec![
+					(Type::Long, val_reg(*obj)),
+					(Type::Long, Value::Global(str_symbol(*field_str_idx))),
+					(Type::Long, Value::Const(byte_len)),
+					(Type::Long, val_reg(*val)),
+				];
+				qbb.assign_instr(
+					val_reg(*dst),
+					Type::Long,
+					Instr::Call(RuntimeFn::FieldSet.symbol().to_string(), args, None),
+				);
 			}
 		}
 	}

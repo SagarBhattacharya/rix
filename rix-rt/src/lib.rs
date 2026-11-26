@@ -1,4 +1,5 @@
 pub mod gc;
+mod structs;
 
 use std::alloc::Layout;
 use std::{ptr, slice};

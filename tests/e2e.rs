@@ -13,7 +13,7 @@ fn slice_1_examples_compile_and_run() {
 		("02_collatz", "rix_main => 111\n"),
 		("03_short_circuit", "rix_main => 100\n"),
 		("04_euclid_gcd", "rix_main => 6\n"),
-		("05_early_return", "rix_main => 9\n"),
+		("05_early_return", "rix_main => 9\n")
 	];
 
 	let work_dir = Path::new("target/e2e");

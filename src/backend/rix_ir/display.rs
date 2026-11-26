@@ -86,6 +86,12 @@ impl Display for RixInstr {
 				fmt_args(f, args)?;
 				f.write_str(")")
 			}
+			Self::StructNew { dst, type_id, field_count, } =>
+				write!(f, "{dst} = struct_new #{type_id} ({field_count} fields)"),
+			Self::FieldGet { dst, obj, field_str_idx, } =>
+				write!(f, "{dst} = field_get {obj}, @str.{field_str_idx}"),
+			Self::FieldSet { dst, obj, field_str_idx, val, } =>
+				write!(f, "{dst} = field_set {obj}, @str.{field_str_idx}, {val}"),
 		}
 	}
 }
@@ -131,6 +137,14 @@ impl Display for RixProcedure {
 
 impl Display for RixModule {
 	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		for (idx, st) in self.structs.iter().enumerate() {
+			writeln!(f, "struct #{idx} @{} {{ {} }}", st.name, st.fields.join(", "))?;
+		}
+
+		if !self.structs.is_empty() {
+			writeln!(f)?;
+		}
+
 		if !self.string_literals.is_empty() {
 			writeln!(f, "; string literals")?;
 			for (idx, lit) in self.string_literals.iter().enumerate() {
