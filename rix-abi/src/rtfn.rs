@@ -6,6 +6,10 @@ pub enum RuntimeFn {
 	StructNew,
 	FieldGet,
 	FieldSet,
+	EnumNew,
+	EnumSlotGet,
+	EnumSlotSet,
+	EnumTag,
 }
 
 impl RuntimeFn {
@@ -26,6 +30,10 @@ impl RuntimeFn {
 			Self::StructNew => "rix_struct_new",
 			Self::FieldGet => "rix_field_get",
 			Self::FieldSet => "rix_field_set",
+			Self::EnumNew => "rix_enum_new",
+			Self::EnumSlotGet => "rix_enum_slot_get",
+			Self::EnumSlotSet => "rix_enum_slot_set",
+			Self::EnumTag => "rix_enum_tag",
 		}
 	}
 
@@ -35,8 +43,12 @@ impl RuntimeFn {
 			Self::StrNew => 2,
 			Self::Add => 2,
 			Self::StructNew => 2,
-			Self::FieldGet => 3, // (obj: Tagged, name_ptr: *const u8, name_len: i64)
-			Self::FieldSet => 4, // (obj: Tagged, name_ptr: *const u8, name_len: i64, val: Tagged)
+			Self::FieldGet => 3, 		// (obj: Tagged, name_ptr: *const u8, name_len: i64)
+			Self::FieldSet => 4, 		// (obj: Tagged, name_ptr: *const u8, name_len: i64, val: Tagged)
+			Self::EnumNew => 3,     // (enum_id: i64, variant_idx: i64, slot_count: i64)
+			Self::EnumSlotGet => 2, // (val: Tagged, slot_idx: i64)
+			Self::EnumSlotSet => 3, // (val: Tagged, slot_idx: i64, item: Tagged)
+			Self::EnumTag => 2,     // (val: Tagged, expected_enum_id: i64) -> Tagged int
 		}
 	}
 }

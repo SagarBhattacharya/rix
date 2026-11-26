@@ -228,6 +228,15 @@ impl RixProcedureBuilder<'_> {
 				Ok(dst)
 			}
 
+			ExprKind::EnumInit {
+				enum_name,
+				variant,
+				payload,
+			} => self.lower_enum_init(enum_name, variant, payload, expr.span),
+
+			ExprKind::Match { scrutinee, arms } =>
+				self.lower_match(scrutinee, arms, expr.span),
+
 			_ => Err(LowerError {
 				message: "unsupported expression in Slice 1".into(),
 				span: expr.span,

@@ -93,6 +93,28 @@ pub enum RixInstr {
 		field_str_idx: usize,
 		val: ValueId,
 	},
+	EnumNew {
+		dst: ValueId,
+		enum_id: u16,
+		variant_idx: u32,
+		slot_count: u16,
+	},
+	EnumSlotSet {
+		dst: ValueId,
+		val: ValueId,
+		slot_idx: u16,
+		item: ValueId,
+	},
+	EnumSlotGet {
+		dst: ValueId,
+		val: ValueId,
+		slot_idx: u16,
+	},
+	EnumTag {
+		dst: ValueId,
+		val: ValueId,
+		enum_id: u16,
+	},
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

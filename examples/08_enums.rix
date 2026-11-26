@@ -1,0 +1,43 @@
+struct Point {
+	x: Int,
+	y: Int,
+}
+
+enum Shape {
+	Empty,
+	Circle(Int),
+	Rect { origin: Point, width: Int, height: Int },
+}
+
+fn area(s: Shape) -> Int {
+	match s {
+		Shape::Empty => 0,
+		Shape::Circle(r) => 3 * r * r,
+		Shape::Rect { origin: Point { x: 0, y: 0 }, width, height } => width * height,
+		Shape::Rect { width, height, origin: _ } => (width * height) + 1,
+	}
+}
+
+fn main() -> Int {
+	final a = Shape::Empty;
+	final b = Shape::Circle(4);
+	final c = Shape::Rect {
+		origin: Point { x: 0, y: 0 },
+		width: 5,
+		height: 6,
+	};
+	final d = Shape::Rect {
+		origin: Point { x: 2, y: 3 },
+		width: 5,
+		height: 6,
+	};
+
+	final total = area(a) + area(b) + area(c) + area(d);
+	print("Empty: ${area(a)}");
+	print("Circle(4): ${area(b)}");
+	print("Origin Rect: ${area(c)}");
+	print("Offset Rect: ${area(d)}");
+	print("Total: $total");
+
+	total
+}

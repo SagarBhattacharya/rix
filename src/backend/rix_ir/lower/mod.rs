@@ -4,12 +4,13 @@ use rix_abi::RuntimeFn;
 
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::{RixModule, RixTerm, StructLayout};
-use crate::frontend::ast::{ItemKind, Param, Program, Span, StructDecl};
+use crate::frontend::ast::{EnumDecl, ItemKind, Param, Program, Span, StructDecl, VariantKind};
 
 mod proc;
 mod expr;
 mod stmt;
 mod ctrl;
+mod patt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LowerError {
@@ -17,16 +18,39 @@ pub struct LowerError {
 	pub span: Span,
 }
 
+#[derive(Debug, Clone)]
 pub(super) struct StructInfo {
 	pub type_id: u32,
 	pub fields: HashSet<String>,
 }
 
-struct CollectedItems {
-	fn_arities: HashMap<String, usize>,
-	struct_defs: HashMap<String, StructInfo>,
+#[derive(Debug, Clone)]
+pub(super) enum VariantShape {
+	Unit,
+	Tuple(usize),
+	Struct(Vec<String>),
 }
 
+#[derive(Debug, Clone)]
+pub(super) struct VariantInfo {
+	pub variant_idx: u32,
+	pub shape: VariantShape,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct EnumInfo {
+	pub enum_id: u16,
+	pub variants: HashMap<String, VariantInfo>,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct CollectedItems {
+	pub fn_arities: HashMap<String, usize>,
+	pub struct_defs: HashMap<String, StructInfo>,
+	pub enum_defs: HashMap<String, EnumInfo>,
+}
+
+#[derive(Debug, Clone)]
 pub struct RixModuleBuilder {
 	module: RixModule,
 }
@@ -66,7 +90,7 @@ impl RixModuleBuilder {
 				for param in &decl.params {
 					let Param::Named { name, span, .. } = param else {
 						return Err(LowerError {
-							message: "`self` parameters are unsupported in Slice 1".into(),
+							message: "`self` parameters are unsupported in Slice 4".into(),
 							span: decl.span,
 						});
 					};
@@ -97,6 +121,7 @@ impl RixModuleBuilder {
 	fn collect_top_level(&mut self, program: &Program) -> Result<CollectedItems, LowerError> {
 		let mut fn_arities = HashMap::new();
 		let mut struct_defs = HashMap::new();
+		let mut enum_defs = HashMap::new();
 
 		for item in &program.items {
 			match &item.kind {
@@ -117,6 +142,9 @@ impl RixModuleBuilder {
 				ItemKind::Struct(decl) => {
 					self.register_struct(decl, &mut struct_defs)?;
 				}
+				ItemKind::Enum(decl) => {
+					self.register_enum(decl, &mut enum_defs)?;
+				}
 				ItemKind::Error => {
 					return Err(LowerError {
 						message: "cannot lower AST containing parse errors".into(),
@@ -125,7 +153,7 @@ impl RixModuleBuilder {
 				}
 				_ => {
 					return Err(LowerError {
-						message: "unsupported top-level item in Slice 3".into(),
+						message: "unsupported top-level item in Slice 4".into(),
 						span: item.span,
 					});
 				}
@@ -136,6 +164,7 @@ impl RixModuleBuilder {
 			Some(&0) => Ok(CollectedItems {
 				fn_arities,
 				struct_defs,
+				enum_defs,
 			}),
 			Some(&n) => Err(LowerError {
 				message: format!("`main` must take 0 arguments, found {n}"),
@@ -180,7 +209,7 @@ impl RixModuleBuilder {
 			name: decl.name.clone(),
 			fields: field_names,
 		});
-		
+
 		struct_defs.insert(
 			decl.name.clone(),
 			StructInfo {
@@ -188,6 +217,65 @@ impl RixModuleBuilder {
 				fields: field_set,
 			},
 		);
+		Ok(())
+	}
+
+	fn register_enum(
+		&mut self,
+		decl: &EnumDecl,
+		enum_defs: &mut HashMap<String, EnumInfo>,
+	) -> Result<(), LowerError> {
+		if enum_defs.contains_key(&decl.name) {
+			return Err(LowerError {
+				message: format!("duplicate enum `{}`", decl.name),
+				span: decl.span,
+			});
+		}
+
+		let enum_id = u16::try_from(enum_defs.len())
+			.expect("enum count exceeds u16::MAX");
+
+		let mut variants = HashMap::with_capacity(decl.variants.len());
+		for (idx, var_def) in decl.variants.iter().enumerate() {
+			if variants.contains_key(&var_def.name) {
+				return Err(LowerError {
+					message: format!("duplicate variant `{}` in enum `{}`", var_def.name, decl.name),
+					span: var_def.span,
+				});
+			}
+
+			let shape = match &var_def.kind {
+				VariantKind::Unit => VariantShape::Unit,
+				VariantKind::Tuple(types) => VariantShape::Tuple(types.len()),
+				VariantKind::Struct(fields) => {
+					let mut seen = HashSet::with_capacity(fields.len());
+					let mut names = Vec::with_capacity(fields.len());
+					for f in fields {
+						if !seen.insert(f.name.clone()) {
+							return Err(LowerError {
+								message: format!(
+									"duplicate field `{}` in variant `{}::{}`",
+									f.name, decl.name, var_def.name
+								),
+								span: f.span,
+							});
+						}
+						names.push(f.name.clone());
+					}
+					VariantShape::Struct(names)
+				}
+			};
+
+			variants.insert(
+				var_def.name.clone(),
+				VariantInfo {
+					variant_idx: idx as u32,
+					shape,
+				},
+			);
+		}
+
+		enum_defs.insert(decl.name.clone(), EnumInfo { enum_id, variants });
 		Ok(())
 	}
 }

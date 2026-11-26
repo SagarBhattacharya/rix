@@ -92,6 +92,14 @@ impl Display for RixInstr {
 				write!(f, "{dst} = field_get {obj}, @str.{field_str_idx}"),
 			Self::FieldSet { dst, obj, field_str_idx, val, } =>
 				write!(f, "{dst} = field_set {obj}, @str.{field_str_idx}, {val}"),
+			Self::EnumNew { dst, enum_id, variant_idx, slot_count, } => 
+				write!(f, "{dst} = enum_new #{enum_id}::{variant_idx} ({slot_count} slots)"),
+			Self::EnumSlotSet { dst, val, slot_idx, item, } => 
+				write!(f, "{dst} = enum_slot_set {val}[{slot_idx}], {item}"),
+			Self::EnumSlotGet { dst, val, slot_idx, } => 
+				write!(f, "{dst} = enum_slot_get {val}[{slot_idx}]"),
+			Self::EnumTag { dst, val, enum_id, } => 
+				write!(f, "{dst} = enum_tag {val} as #{enum_id}"),
 		}
 	}
 }

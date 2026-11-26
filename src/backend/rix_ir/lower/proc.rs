@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use crate::backend::rix_ir::utils::builder::RixBlockBuilder;
 use crate::backend::rix_ir::utils::counter::ProcedureIdCounter;
 use crate::backend::rix_ir::utils::loops::LoopStack;

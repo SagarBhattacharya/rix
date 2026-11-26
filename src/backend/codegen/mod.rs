@@ -256,6 +256,52 @@ impl<'a> QbeFnEmitter<'a> {
 					Instr::Call(RuntimeFn::FieldSet.symbol().to_string(), args, None),
 				);
 			}
+			RixInstr::EnumNew { dst, enum_id, variant_idx, slot_count } => {
+				let args = vec![
+					(Type::Long, Value::Const(u64::from(*enum_id))),
+					(Type::Long, Value::Const(u64::from(*variant_idx))),
+					(Type::Long, Value::Const(u64::from(*slot_count))),
+				];
+				qbb.assign_instr(
+					val_reg(*dst),
+					Type::Long,
+					Instr::Call(RuntimeFn::EnumNew.symbol().to_string(), args, None),
+				);
+			}
+			RixInstr::EnumSlotSet { dst, val, slot_idx, item } => {
+				let args = vec![
+					(Type::Long, val_reg(*val)),
+					(Type::Long, Value::Const(u64::from(*slot_idx))),
+					(Type::Long, val_reg(*item)),
+				];
+				qbb.assign_instr(
+					val_reg(*dst),
+					Type::Long,
+					Instr::Call(RuntimeFn::EnumSlotSet.symbol().to_string(), args, None),
+				);
+			}
+			RixInstr::EnumSlotGet { dst, val, slot_idx } => {
+				let args = vec![
+					(Type::Long, val_reg(*val)),
+					(Type::Long, Value::Const(u64::from(*slot_idx))),
+				];
+				qbb.assign_instr(
+					val_reg(*dst),
+					Type::Long,
+					Instr::Call(RuntimeFn::EnumSlotGet.symbol().to_string(), args, None),
+				);
+			}
+			RixInstr::EnumTag { dst, val, enum_id } => {
+				let args = vec![
+					(Type::Long, val_reg(*val)),
+					(Type::Long, Value::Const(u64::from(*enum_id))),
+				];
+				qbb.assign_instr(
+					val_reg(*dst),
+					Type::Long,
+					Instr::Call(RuntimeFn::EnumTag.symbol().to_string(), args, None),
+				);
+			}
 		}
 	}
 
