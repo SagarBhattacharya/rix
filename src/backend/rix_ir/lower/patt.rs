@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 use rix_abi::{InternalFn, Tagged};
 
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
@@ -25,7 +25,10 @@ impl RixProcedureBuilder<'_> {
 			}
 			(VariantShape::Struct { fields }, EnumInitPayload::Struct(inits)) => {
 				let field_order: Vec<Symbol> = fields.keys().cloned().collect();
-				let mut evaluated = HashMap::with_capacity(inits.len());
+				let mut evaluated = FxHashMap::with_capacity_and_hasher(
+					inits.len(), Default::default()
+				);
+
 				for init in inits {
 					evaluated.insert(init.name.clone(), self.lower_expr(init.value));
 				}

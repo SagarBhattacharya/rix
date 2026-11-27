@@ -2,8 +2,8 @@ pub mod lower;
 pub mod utils;
 pub mod display;
 
-use indexmap::IndexSet;
 use rix_abi::{RuntimeSymbol, Tagged};
+use crate::FxIndexSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ValueId(pub u32);
@@ -44,7 +44,7 @@ pub struct RixModule {
 	pub structs: Vec<StructLayout>,
 	pub itables: Vec<ItableLayout>,
 	pub functions: Vec<RixProcedure>,
-	pub string_literals: IndexSet<String>,
+	pub string_literals: FxIndexSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

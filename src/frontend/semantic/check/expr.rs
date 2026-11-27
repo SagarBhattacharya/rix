@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 use rix_abi::{BuiltinFn, IntrinsicMethod};
 
 use crate::frontend::ast::{BinaryOp, EnumInitPayload, ExprId, ExprKind, Span, Symbol, UnaryOp};
@@ -111,7 +111,7 @@ impl CheckCtx<'_> {
 
 			ExprKind::Call { callee, args } => self.check_call(expr_id, *callee, args),
 
-			ExprKind::PathCall { qualifier, member, args } => 
+			ExprKind::PathCall { qualifier, member, args } =>
 				self.check_path_call(expr_id, *qualifier, *member, args),
 
 			ExprKind::Block(block) => self.check_block(block),
@@ -575,7 +575,9 @@ impl CheckCtx<'_> {
 			return TypeId::UNKNOWN;
 		};
 
-		let mut seen = HashSet::with_capacity(fields.len());
+		let mut seen = FxHashSet::with_capacity_and_hasher(
+			fields.len(), Default::default()
+		);
 		for f in fields {
 			let val_ty = self.check_expr(f.value);
 			let field_name = self.sym_name(f.name);

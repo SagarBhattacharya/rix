@@ -1,10 +1,10 @@
-use indexmap::IndexMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use rix_abi::{BuiltinFn, IntrinsicMethod};
-use std::collections::{HashMap, HashSet};
 use typed_index_collections::{ti_vec, TiVec};
 use crate::backend::rix_ir::StructLayout;
 use crate::frontend::ast::{AstRepo, ExprId, Span, StmtId, Symbol};
 use crate::frontend::semantic::types::{NominalKind, TypeId, TypeKind, TypePool};
+use crate::FxIndexMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SemaError {
@@ -78,7 +78,7 @@ pub enum Callee {
 #[derive(Debug, Clone)]
 pub struct StructInfo {
 	pub type_id: u32,
-	pub fields: IndexMap<Symbol, TypeId>,
+	pub fields: FxIndexMap<Symbol, TypeId>,
 	pub span: Span,
 }
 
@@ -87,7 +87,7 @@ pub enum VariantShape {
 	Unit,
 	Tuple(Vec<TypeId>),
 	Struct {
-		fields: IndexMap<Symbol, TypeId>,
+		fields: FxIndexMap<Symbol, TypeId>,
 	},
 }
 
@@ -101,7 +101,7 @@ pub struct VariantInfo {
 #[derive(Debug, Clone)]
 pub struct EnumInfo {
 	pub enum_id: u16,
-	pub variants: HashMap<Symbol, VariantInfo>,
+	pub variants: FxHashMap<Symbol, VariantInfo>,
 	pub span: Span,
 }
 
@@ -119,7 +119,7 @@ pub struct InterfaceMethodInfo {
 pub struct InterfaceInfo {
 	pub interface_id: u32,
 	/// Preserves declaration order so `slot_idx` matches vtable layout.
-	pub methods: IndexMap<Symbol, InterfaceMethodInfo>,
+	pub methods: FxIndexMap<Symbol, InterfaceMethodInfo>,
 	pub span: Span,
 }
 
@@ -130,7 +130,7 @@ pub struct ImplInfo {
 	pub target_type: Symbol,
 	pub target_ty: TypeId,
 	/// Methods/associated functions implemented in this block (`params` exclude `self`).
-	pub methods: HashMap<Symbol, FnSigInfo>,
+	pub methods: FxHashMap<Symbol, FnSigInfo>,
 	pub span: Span,
 }
 
@@ -145,17 +145,17 @@ pub struct FnSigInfo {
 pub struct ResolvedModule {
 	pub types: TypePool,
 	pub struct_layouts: Vec<StructLayout>,
-	pub struct_defs: HashMap<Symbol, StructInfo>,
-	pub enum_defs: HashMap<Symbol, EnumInfo>,
-	pub interface_defs: HashMap<Symbol, InterfaceInfo>,
+	pub struct_defs: FxHashMap<Symbol, StructInfo>,
+	pub enum_defs: FxHashMap<Symbol, EnumInfo>,
+	pub interface_defs: FxHashMap<Symbol, InterfaceInfo>,
 	pub impl_blocks: Vec<ImplInfo>,
 	/// Inherent `self`-receiver methods keyed by `(concrete_TypeId, method_name)`.
-	pub inherent_methods: HashMap<(TypeId, Symbol), FnSigInfo>,
+	pub inherent_methods: FxHashMap<(TypeId, Symbol), FnSigInfo>,
 	/// Inherent associated functions (no `self`) keyed by `(concrete_TypeId, fn_name)`.
-	pub assoc_fns: HashMap<(TypeId, Symbol), FnSigInfo>,
+	pub assoc_fns: FxHashMap<(TypeId, Symbol), FnSigInfo>,
 	/// Set of `(concrete_TypeId, interface_id)` pairs verified by `collect`.
-	pub implemented_interfaces: HashSet<(TypeId, u32)>,
-	pub fn_sigs: HashMap<Symbol, FnSigInfo>,
+	pub implemented_interfaces: FxHashSet<(TypeId, u32)>,
+	pub fn_sigs: FxHashMap<Symbol, FnSigInfo>,
 
 	/// Indexed by `ExprId`.
 	pub expr_types: TiVec<ExprId, TypeId>,
@@ -177,14 +177,14 @@ impl ResolvedModule {
 		Self {
 			types: TypePool::new(),
 			struct_layouts: Vec::new(),
-			struct_defs: HashMap::new(),
-			enum_defs: HashMap::new(),
-			interface_defs: HashMap::new(),
+			struct_defs: FxHashMap::default(),
+			enum_defs: FxHashMap::default(),
+			interface_defs: FxHashMap::default(),
 			impl_blocks: Vec::new(),
-			inherent_methods: HashMap::new(),
-			assoc_fns: HashMap::new(),
-			implemented_interfaces: HashSet::new(),
-			fn_sigs: HashMap::new(),
+			inherent_methods: FxHashMap::default(),
+			assoc_fns: FxHashMap::default(),
+			implemented_interfaces: FxHashSet::default(),
+			fn_sigs: FxHashMap::default(),
 			expr_types: ti_vec![TypeId::UNKNOWN; exprs],
 			ident_access: ti_vec![None; exprs],
 			decl_access: ti_vec![None; stmts],

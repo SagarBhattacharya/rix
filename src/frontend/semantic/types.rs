@@ -1,7 +1,6 @@
-use indexmap::IndexSet;
-
 use crate::frontend::ast::{AstRepo, Symbol, TypeAnn};
 use crate::frontend::semantic::tables::SemaError;
+use crate::FxIndexSet;
 
 /// Dense, `Copy` handle to an interned type stored inside a [`TypePool`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -34,7 +33,7 @@ pub enum TypeKind {
 /// Compilation-local type arena deduplicating structural types into `Copy` [`TypeId`] handles.
 #[derive(Debug, Clone)]
 pub struct TypePool {
-	types: IndexSet<TypeKind>,
+	types: FxIndexSet<TypeKind>,
 	struct_names: Vec<Option<Symbol>>,
 	enum_names: Vec<Option<Symbol>>,
 	interface_names: Vec<Option<Symbol>>,
@@ -43,7 +42,7 @@ pub struct TypePool {
 impl TypePool {
 	/// Creates a new pool pre-populated with the fixed primitive [`TypeId`] constants.
 	pub fn new() -> Self {
-		let mut types = IndexSet::new();
+		let mut types = FxIndexSet::default();
 		let primitives = [
 			(TypeId::UNKNOWN, TypeKind::Unknown),
 			(TypeId::INT, TypeKind::Int),

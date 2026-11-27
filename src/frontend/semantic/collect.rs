@@ -1,6 +1,6 @@
-use indexmap::IndexMap;
 use rix_abi::BuiltinFn;
-use std::collections::HashMap;
+use crate::FxIndexMap;
+use rustc_hash::FxHashMap;
 
 use crate::backend::rix_ir::StructLayout;
 use crate::frontend::ast::{
@@ -22,7 +22,7 @@ pub fn collect_top_level(
 ) {
 	// Pass 1: Pre-register nominal type names (structs, enums, interfaces) so fields and
 	// signatures can reference forward-declared or mutually recursive types.
-	let mut type_names: HashMap<Symbol, DeclaredType> = HashMap::new();
+	let mut type_names: FxHashMap<Symbol, DeclaredType> = FxHashMap::default();
 	let mut struct_id_seq = 0u32;
 	let mut enum_id_seq = 0u16;
 	let mut interface_id_seq = 0u32;
@@ -112,7 +112,7 @@ pub fn collect_top_level(
 	}
 
 	// Pass 3: Validate `impl Interface for TargetType` blocks against registered definitions.
-	let mut seen_impls: HashMap<(Symbol, Symbol), Span> = HashMap::new();
+	let mut seen_impls: FxHashMap<(Symbol, Symbol), Span> = FxHashMap::default();
 	for &item_id in &program.items {
 		if let ItemKind::Impl(decl) = &ast[item_id].kind {
 			register_impl(ast, decl, &type_names, &mut seen_impls, resolved, errors);
@@ -147,7 +147,7 @@ pub enum DeclaredType {
 	Interface(u32, Span),
 }
 
-fn find_type_span(types: &HashMap<Symbol, DeclaredType>, name: Symbol) -> Option<Span> {
+fn find_type_span(types: &FxHashMap<Symbol, DeclaredType>, name: Symbol) -> Option<Span> {
 	types.get(&name).map(|kind| match *kind {
 		DeclaredType::Struct(_, span)
 		| DeclaredType::Enum(_, span)
@@ -159,12 +159,14 @@ fn register_struct(
 	ast: &AstRepo,
 	decl: &StructDecl,
 	type_id: u32,
-	types: &HashMap<Symbol, DeclaredType>,
+	types: &FxHashMap<Symbol, DeclaredType>,
 	resolved: &mut ResolvedModule,
 	errors: &mut Vec<SemaError>,
 ) {
-	let mut fields: IndexMap<Symbol, TypeId> = IndexMap::with_capacity(decl.fields.len());
-	let mut field_spans: HashMap<Symbol, Span> = HashMap::with_capacity(decl.fields.len());
+	let mut fields: FxIndexMap<Symbol, TypeId> =
+		FxIndexMap::with_capacity_and_hasher(decl.fields.len(), Default::default());
+	let mut field_spans: FxHashMap<Symbol, Span> =
+		FxHashMap::with_capacity_and_hasher(decl.fields.len(), Default::default());
 
 	for field in &decl.fields {
 		if let Some(&prev_span) = field_spans.get(&field.name) {
@@ -204,11 +206,12 @@ fn register_enum(
 	ast: &AstRepo,
 	decl: &EnumDecl,
 	enum_id: u16,
-	types: &HashMap<Symbol, DeclaredType>,
+	types: &FxHashMap<Symbol, DeclaredType>,
 	resolved: &mut ResolvedModule,
 	errors: &mut Vec<SemaError>,
 ) {
-	let mut variants: HashMap<Symbol, VariantInfo> = HashMap::with_capacity(decl.variants.len());
+	let mut variants: FxHashMap<Symbol, VariantInfo> =
+		FxHashMap::with_capacity_and_hasher(decl.variants.len(), Default::default());
 
 	for var_def in &decl.variants {
 		if let Some(prev) = variants.get(&var_def.name) {
@@ -272,12 +275,14 @@ fn collect_variant_fields(
 	enum_name: Symbol,
 	variant_name: Symbol,
 	field_defs: &[FieldDef],
-	types: &HashMap<Symbol, DeclaredType>,
+	types: &FxHashMap<Symbol, DeclaredType>,
 	pool: &mut TypePool,
 	errors: &mut Vec<SemaError>,
-) -> IndexMap<Symbol, TypeId> {
-	let mut fields = IndexMap::with_capacity(field_defs.len());
-	let mut spans: HashMap<Symbol, Span> = HashMap::with_capacity(field_defs.len());
+) -> FxIndexMap<Symbol, TypeId> {
+	let mut fields =
+		FxIndexMap::with_capacity_and_hasher(field_defs.len(), Default::default());
+	let mut spans: FxHashMap<Symbol, Span> =
+		FxHashMap::with_capacity_and_hasher(field_defs.len(), Default::default());
 
 	for f in field_defs {
 		if let Some(&prev_span) = spans.get(&f.name) {
@@ -306,13 +311,13 @@ fn register_interface(
 	ast: &AstRepo,
 	decl: &InterfaceDecl,
 	interface_id: u32,
-	types: &HashMap<Symbol, DeclaredType>,
+	types: &FxHashMap<Symbol, DeclaredType>,
 	resolved: &mut ResolvedModule,
 	errors: &mut Vec<SemaError>,
 ) {
 	let iface_str = ast.resolve(decl.name);
-	let mut methods: IndexMap<Symbol, InterfaceMethodInfo> =
-		IndexMap::with_capacity(decl.methods.len());
+	let mut methods: FxIndexMap<Symbol, InterfaceMethodInfo> =
+		FxIndexMap::with_capacity_and_hasher(decl.methods.len(), Default::default());
 
 	for sig in &decl.methods {
 		let method_str = ast.resolve(sig.name);
@@ -367,8 +372,8 @@ fn register_interface(
 fn register_impl(
 	ast: &AstRepo,
 	decl: &ImplBlock,
-	types: &HashMap<Symbol, DeclaredType>,
-	seen_impls: &mut HashMap<(Symbol, Symbol), Span>,
+	types: &FxHashMap<Symbol, DeclaredType>,
+	seen_impls: &mut FxHashMap<(Symbol, Symbol), Span>,
 	resolved: &mut ResolvedModule,
 	errors: &mut Vec<SemaError>,
 ) {
@@ -406,12 +411,13 @@ fn register_inherent_impl(
 	ast: &AstRepo,
 	decl: &ImplBlock,
 	target_ty: TypeId,
-	types: &HashMap<Symbol, DeclaredType>,
+	types: &FxHashMap<Symbol, DeclaredType>,
 	resolved: &mut ResolvedModule,
 	errors: &mut Vec<SemaError>,
 ) {
 	let target_str = ast.resolve(decl.target_type);
-	let mut block_methods: HashMap<Symbol, FnSigInfo> = HashMap::with_capacity(decl.methods.len());
+	let mut block_methods: FxHashMap<Symbol, FnSigInfo> =
+		FxHashMap::with_capacity_and_hasher(decl.methods.len(), Default::default());
 
 	for method in &decl.methods {
 		let m_str = ast.resolve(method.name);
@@ -471,8 +477,8 @@ fn register_interface_impl(
 	decl: &ImplBlock,
 	iface_sym: Symbol,
 	target_ty: TypeId,
-	types: &HashMap<Symbol, DeclaredType>,
-	seen_impls: &mut HashMap<(Symbol, Symbol), Span>,
+	types: &FxHashMap<Symbol, DeclaredType>,
+	seen_impls: &mut FxHashMap<(Symbol, Symbol), Span>,
 	resolved: &mut ResolvedModule,
 	errors: &mut Vec<SemaError>,
 ) {
@@ -498,7 +504,8 @@ fn register_interface_impl(
 	}
 	seen_impls.insert((iface_sym, decl.target_type), decl.span);
 
-	let mut impl_methods: HashMap<Symbol, FnSigInfo> = HashMap::with_capacity(decl.methods.len());
+	let mut impl_methods: FxHashMap<Symbol, FnSigInfo> =
+		FxHashMap::with_capacity_and_hasher(decl.methods.len(), Default::default());
 	let mut all_valid = true;
 
 	for method in &decl.methods {
@@ -630,7 +637,7 @@ fn register_interface_impl(
 fn collect_method_params(
 	ast: &AstRepo,
 	raw_params: &[Param],
-	types: &HashMap<Symbol, DeclaredType>,
+	types: &FxHashMap<Symbol, DeclaredType>,
 	pool: &mut TypePool,
 	errors: &mut Vec<SemaError>,
 ) -> (bool, Vec<TypeId>) {
@@ -664,7 +671,7 @@ fn collect_method_params(
 fn register_fn(
 	ast: &AstRepo,
 	decl: &FnDecl,
-	types: &HashMap<Symbol, DeclaredType>,
+	types: &FxHashMap<Symbol, DeclaredType>,
 	resolved: &mut ResolvedModule,
 	errors: &mut Vec<SemaError>,
 ) {
@@ -723,7 +730,7 @@ fn register_fn(
 fn resolve_type_ann(
 	ast: &AstRepo,
 	ann: &TypeAnn,
-	types: &HashMap<Symbol, DeclaredType>,
+	types: &FxHashMap<Symbol, DeclaredType>,
 	pool: &mut TypePool,
 	errors: &mut Vec<SemaError>,
 ) -> TypeId {

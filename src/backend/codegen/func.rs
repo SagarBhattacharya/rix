@@ -1,4 +1,3 @@
-use indexmap::IndexSet;
 use qbe::{Block, Cmp, Function, Instr, Linkage, Type, Value};
 use rix_abi::{InternalFn, Mangler, RuntimeSymbol, Tagged};
 
@@ -6,16 +5,17 @@ use crate::backend::rix_ir::{
 	BlockId, IrBinOp, IrUnaryOp, RixBasicBlock, RixInstr, RixPhi, RixProcedure, RixTerm, SlotId,
 	ValueId,
 };
+use crate::FxIndexSet;
 
 pub(super) struct QbeFnEmitter<'a> {
 	temp_idx: u32,
-	strings: &'a IndexSet<String>,
+	strings: &'a FxIndexSet<String>,
 }
 
 impl<'a> QbeFnEmitter<'a> {
 	pub(super) fn emit_procedure(
 		proc: &RixProcedure,
-		strings: &'a IndexSet<String>,
+		strings: &'a FxIndexSet<String>,
 	) -> Function {
 		let params = proc
 			.params

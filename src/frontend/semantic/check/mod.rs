@@ -2,7 +2,7 @@ mod stmt;
 mod expr;
 mod patt;
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 use crate::frontend::ast::{AstRepo, FnDecl, ItemKind, Param, Program, Span, Symbol, TypeAnn};
 use crate::frontend::semantic::tables::{FnSigInfo, ResolvedModule, SemaError, VarAccess};
 use crate::frontend::semantic::types;
@@ -19,7 +19,7 @@ pub(super) struct CheckCtx<'a> {
 	pub ast: &'a AstRepo,
 	pub resolved: &'a mut ResolvedModule,
 	pub errors: &'a mut Vec<SemaError>,
-	scopes: Vec<HashMap<Symbol, LocalBinding>>,
+	scopes: Vec<FxHashMap<Symbol, LocalBinding>>,
 	pub self_ty: Option<TypeId>,
 	pub loop_depth: usize,
 }
@@ -34,14 +34,14 @@ impl<'a> CheckCtx<'a> {
 			ast,
 			resolved,
 			errors,
-			scopes: vec![HashMap::new()],
+			scopes: vec![FxHashMap::default()],
 			self_ty: None,
 			loop_depth: 0,
 		}
 	}
 
 	pub fn push_scope(&mut self) {
-		self.scopes.push(HashMap::new());
+		self.scopes.push(FxHashMap::default());
 	}
 
 	pub fn pop_scope(&mut self) {

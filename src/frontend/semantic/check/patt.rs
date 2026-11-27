@@ -1,5 +1,4 @@
-use std::collections::HashSet;
-
+use rustc_hash::FxHashSet;
 use crate::frontend::ast::{
 	EnumInitPayload, EnumPatternPayload, ExprId,
 	FieldInit, MatchArm, PatternId, PatternKind, Span, Symbol,
@@ -7,6 +6,7 @@ use crate::frontend::ast::{
 use crate::frontend::semantic::check::{CheckCtx, LocalBinding};
 use crate::frontend::semantic::tables::{SemaError, VariantShape};
 use crate::frontend::semantic::types::{TypeId, TypeKind};
+use crate::FxIndexMap;
 
 impl CheckCtx<'_> {
 	pub(super) fn check_enum_init(
@@ -105,12 +105,14 @@ impl CheckCtx<'_> {
 		span: Span,
 		enum_name: Symbol,
 		variant: Symbol,
-		declared: &indexmap::IndexMap<Symbol, TypeId>,
+		declared: &FxIndexMap<Symbol, TypeId>,
 		inits: &[FieldInit],
 	) {
 		let enum_str = self.sym_name(enum_name);
 		let var_str = self.sym_name(variant);
-		let mut seen = HashSet::with_capacity(inits.len());
+		let mut seen = FxHashSet::with_capacity_and_hasher(
+			inits.len(), Default::default()
+		);
 
 		for init in inits {
 			let val_ty = self.check_expr(init.value);
@@ -422,7 +424,7 @@ impl CheckCtx<'_> {
 					return false;
 				};
 
-				let mut covered = HashSet::new();
+				let mut covered = FxHashSet::default();
 				for arm in arms {
 					if let PatternKind::Enum {
 						enum_name: pat_enum,

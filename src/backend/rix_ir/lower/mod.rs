@@ -1,4 +1,3 @@
-use indexmap::IndexSet;
 use rix_abi::{HeapKind, Mangler};
 
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
@@ -6,6 +5,7 @@ use crate::backend::rix_ir::{ItableLayout, RixModule, RixProcedure, RixTerm};
 use crate::frontend::ast::{AstRepo, FnDecl, ItemKind, Param, Program, Symbol};
 use crate::frontend::semantic::tables::{ImplInfo, ResolvedModule};
 use crate::frontend::semantic::types::TypeKind;
+use crate::FxIndexSet;
 
 mod proc;
 mod expr;
@@ -25,7 +25,7 @@ impl RixModuleBuilder {
 				structs: Vec::new(),
 				itables: Vec::new(),
 				functions: Vec::new(),
-				string_literals: IndexSet::new(),
+				string_literals: FxIndexSet::default(),
 			},
 		}
 	}

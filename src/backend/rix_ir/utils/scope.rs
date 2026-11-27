@@ -1,5 +1,4 @@
-use std::collections::HashMap;
-
+use rustc_hash::FxHashMap;
 use crate::backend::rix_ir::{SlotId, ValueId};
 use crate::frontend::ast::Symbol;
 
@@ -13,19 +12,19 @@ pub enum Binding {
 
 #[derive(Debug, Default)]
 pub struct ScopeManager {
-	frames: Vec<HashMap<Symbol, Binding>>,
+	frames: Vec<FxHashMap<Symbol, Binding>>,
 }
 
 impl ScopeManager {
 	pub fn new() -> Self {
 		Self {
-			frames: vec![HashMap::new()],
+			frames: vec![FxHashMap::default()],
 		}
 	}
 
 	/// Push a new lexical scope (e.g., on function entry or `{ ... }` block).
 	pub fn push_scope(&mut self) {
-		self.frames.push(HashMap::new());
+		self.frames.push(FxHashMap::default());
 	}
 
 	/// Pop the innermost lexical scope.
