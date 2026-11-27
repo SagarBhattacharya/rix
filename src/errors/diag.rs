@@ -64,6 +64,11 @@ impl DiagBag {
 	}
 
 	#[inline]
+	pub fn emit(&mut self, err: impl Into<Diagnostic>) {
+		self.items.push(err.into());
+	}
+
+	#[inline]
 	pub fn err(&mut self, message: impl Into<String>, primary: Span) {
 		self.push(Diagnostic::error(message, primary));
 	}

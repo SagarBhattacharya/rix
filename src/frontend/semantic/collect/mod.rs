@@ -8,7 +8,7 @@ use rustc_hash::FxHashMap;
 use crate::frontend::ast::{AstRepo, ItemKind, Param, Program, Span, Symbol, TypeAnn};
 use syms::SymbolEnv;
 use crate::frontend::semantic::collect::types::{resolve_type_ann, NominalKind, TypeId};
-use crate::frontend::semantic::SemaError;
+use crate::errors::SemaError;
 
 #[derive(Clone, Copy)]
 pub(super) enum DeclaredType {
@@ -92,16 +92,13 @@ impl<'a> Collector<'a> {
 		match main_sig {
 			Some(sig) if sig.params.is_empty() => {}
 			Some(sig) => {
-				self.errors.push(SemaError::new(
-					format!("`main` must take 0 arguments, found {}", sig.params.len()),
-					sig.span,
-				));
+				self.errors.push(SemaError::InvalidMainArity {
+					found: sig.params.len(),
+					span: sig.span,
+				});
 			}
 			None => {
-				self.errors.push(SemaError::new(
-					"missing entry point `fn main()`",
-					Span::default(),
-				));
+				self.errors.push(SemaError::MissingEntryPoint);
 			}
 		}
 	}
@@ -143,10 +140,7 @@ impl<'a> Collector<'a> {
 					if idx == 0 {
 						has_self = true;
 					} else {
-						self.errors.push(SemaError::new(
-							"`self` must be the first parameter of a method",
-							*span,
-						));
+						self.errors.push(SemaError::SelfNotFirstParam { span: *span });
 					}
 				}
 				Param::Named { type_ann, .. } => {

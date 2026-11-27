@@ -1,4 +1,4 @@
-use crate::diag::{DiagBag, Diagnostic};
+use crate::errors::{DiagBag, Diagnostic};
 use crate::frontend::ast::{
 	AssignOp, AstRepo, EnumPatternPayload, ItemKind, PatternKind, Program, StmtKind,
 };

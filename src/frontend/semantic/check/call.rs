@@ -5,7 +5,7 @@ use crate::frontend::semantic::check::Checker;
 use crate::frontend::semantic::check::types::Callee;
 use crate::frontend::semantic::collect::syms::ImplInfo;
 use crate::frontend::semantic::collect::types::{TypeId, TypeKind};
-use crate::frontend::semantic::SemaError;
+use crate::errors::SemaError;
 
 impl Checker<'_> {
 	pub(super) fn check_call(
@@ -21,10 +21,7 @@ impl Checker<'_> {
 			for &arg in args {
 				self.check_expr(arg);
 			}
-			self.errors.push(SemaError::new(
-				"indirect function calls are not supported",
-				callee.span,
-			));
+			self.errors.push(SemaError::IndirectCallUnsupported { span: callee.span });
 			return TypeId::UNKNOWN;
 		};
 
@@ -34,24 +31,22 @@ impl Checker<'_> {
 
 		if let Some(builtin) = BuiltinFn::from_name(fn_name) {
 			if args.len() != builtin.arity() {
-				self.errors.push(SemaError::new(
-					format!(
-						"built-in `{fn_name}` expects {} argument(s), found {}",
-						builtin.arity(),
-						args.len()
-					),
-					call_span,
-				));
+				self.errors.push(SemaError::BuiltinArityMismatch {
+					name: fn_name.to_string(),
+					expected: builtin.arity(),
+					found: args.len(),
+					span: call_span,
+				});
 			}
 			self.call_targets[call_id] = Some(Callee::Builtin(builtin));
 			return TypeId::UNIT;
 		}
 
 		let Some(sig) = self.env.fn_sigs.get(&fn_sym).cloned() else {
-			self.errors.push(SemaError::new(
-				format!("undefined function `{fn_name}`"),
-				callee.span,
-			));
+			self.errors.push(SemaError::UndefinedFunction {
+				name: fn_name.to_string(),
+				span: callee.span,
+			});
 			return TypeId::UNKNOWN;
 		};
 
@@ -95,10 +90,10 @@ impl Checker<'_> {
 		let arg_types: Vec<TypeId> = args.iter().map(|&arg| self.check_expr(arg)).collect();
 
 		let Some(target_ty) = target_ty else {
-			self.errors.push(SemaError::new(
-				format!("undefined type or enum `{qual_str}`"),
+			self.errors.push(SemaError::UndefinedQualifier {
+				name: qual_str.to_string(),
 				span,
-			));
+			});
 			return TypeId::UNKNOWN;
 		};
 
@@ -113,15 +108,17 @@ impl Checker<'_> {
 		}
 
 		if self.env.inherent_methods.contains_key(&(target_ty, member)) {
-			self.errors.push(SemaError::new(
-				format!("`{qual_str}::{member_str}` takes `self` and must be called as a method"),
+			self.errors.push(SemaError::InstanceMethodCalledAsAssoc {
+				qualifier: qual_str.to_string(),
+				method: member_str.to_string(),
 				span,
-			));
+			});
 		} else {
-			self.errors.push(SemaError::new(
-				format!("no associated function `{member_str}` found for `{qual_str}`"),
+			self.errors.push(SemaError::NoSuchAssocFn {
+				qualifier: qual_str.to_string(),
+				method: member_str.to_string(),
 				span,
-			));
+			});
 		}
 		TypeId::UNKNOWN
 	}
@@ -162,13 +159,11 @@ impl Checker<'_> {
 			return self.check_nominal_method(call_id, call_span, recv_ty, method, args, &arg_types);
 		}
 
-		self.errors.push(SemaError::new(
-			format!(
-				"cannot call method `{method_name}` on value of type `{}`",
-				self.ty_name(recv_ty)
-			),
-			call_span,
-		));
+		self.errors.push(SemaError::CannotCallMethodOnType {
+			method: method_name.to_string(),
+			ty: self.ty_name(recv_ty),
+			span: call_span,
+		});
 		TypeId::UNKNOWN
 	}
 
@@ -186,32 +181,28 @@ impl Checker<'_> {
 			"push" => (IntrinsicMethod::ListPush, TypeId::UNIT),
 			"pop" => (IntrinsicMethod::ListPop, elem_ty),
 			_ => {
-				self.errors.push(SemaError::new(
-					format!("no method `{method_name}` found for `List`"),
-					call_span,
-				));
+				self.errors.push(SemaError::NoSuchListMethod {
+					method: method_name.to_string(),
+					span: call_span,
+				});
 				return TypeId::UNKNOWN;
 			}
 		};
 
 		let expected_args = intrinsic.arity() - 1;
 		if args.len() != expected_args {
-			self.errors.push(SemaError::new(
-				format!(
-					"method `List.{method_name}` expects {expected_args} argument(s), found {}",
-					args.len()
-				),
-				call_span,
-			));
+			self.errors.push(SemaError::ListMethodArityMismatch {
+				method: method_name.to_string(),
+				expected: expected_args,
+				found: args.len(),
+				span: call_span,
+			});
 		} else if method_name == "push" && !self.env.is_assignable(elem_ty, arg_types[0]) {
-			self.errors.push(SemaError::new(
-				format!(
-					"mismatched argument for `List.push`: expected `{}`, found `{}`",
-					self.ty_name(elem_ty),
-					self.ty_name(arg_types[0])
-				),
-				self.ast[args[0]].span,
-			));
+			self.errors.push(SemaError::ListPushTypeMismatch {
+				expected: self.ty_name(elem_ty),
+				found: self.ty_name(arg_types[0]),
+				span: self.ast[args[0]].span,
+			});
 		}
 
 		self.call_targets[call_id] = Some(Callee::Method(intrinsic));
@@ -240,10 +231,11 @@ impl Checker<'_> {
 		let iface_str = self.sym_name(iface_name);
 		let method_name = self.sym_name(method);
 		let Some(m_info) = iface_info.methods.get(&method) else {
-			self.errors.push(SemaError::new(
-				format!("no method `{method_name}` found on interface `{iface_str}`"),
-				call_span,
-			));
+			self.errors.push(SemaError::NoSuchInterfaceMethod {
+				method: method_name.to_string(),
+				interface: iface_str.to_string(),
+				span: call_span,
+			});
 			return TypeId::UNKNOWN;
 		};
 
@@ -299,13 +291,11 @@ impl Checker<'_> {
 
 		match matches.as_slice() {
 			[] => {
-				self.errors.push(SemaError::new(
-					format!(
-						"no method `{method_name}` found for type `{}`",
-						self.ty_name(recv_ty)
-					),
-					call_span,
-				));
+				self.errors.push(SemaError::NoSuchMethod {
+					method: method_name.to_string(),
+					ty: self.ty_name(recv_ty),
+					span: call_span,
+				});
 				TypeId::UNKNOWN
 			}
 			[imp] => {
@@ -323,14 +313,12 @@ impl Checker<'_> {
 					.iter()
 					.filter_map(|imp| imp.interface_name.map(|s| self.sym_name(s)))
 					.collect();
-				self.errors.push(SemaError::new(
-					format!(
-						"ambiguous method `{method_name}` on `{}`: implemented by {}",
-						self.ty_name(recv_ty),
-						ifaces.join(", ")
-					),
-					call_span,
-				));
+				self.errors.push(SemaError::AmbiguousMethod {
+					method: method_name.to_string(),
+					ty: self.ty_name(recv_ty),
+					interfaces: ifaces.join(", "),
+					span: call_span,
+				});
 				TypeId::UNKNOWN
 			}
 		}
@@ -346,28 +334,22 @@ impl Checker<'_> {
 		arg_types: &[TypeId],
 	) {
 		if args.len() != expected_params.len() {
-			self.errors.push(SemaError::with_note(
-				format!(
-					"`{callee_name}` expects {} argument(s), found {}",
-					expected_params.len(),
-					args.len()
-				),
-				call_span,
-				def_span,
-				"defined here",
-			));
+			self.errors.push(SemaError::CallArityMismatch {
+				callee: callee_name.to_string(),
+				expected: expected_params.len(),
+				found: args.len(),
+				span: call_span,
+				defined_at: def_span,
+			});
 		}
 
 		for ((&arg_id, &actual), &expected) in args.iter().zip(arg_types).zip(expected_params) {
 			if !self.env.is_assignable(expected, actual) {
-				self.errors.push(SemaError::new(
-					format!(
-						"mismatched argument type: expected `{}`, found `{}`",
-						self.ty_name(expected),
-						self.ty_name(actual)
-					),
-					self.ast[arg_id].span,
-				));
+				self.errors.push(SemaError::CallArgTypeMismatch {
+					expected: self.ty_name(expected),
+					found: self.ty_name(actual),
+					span: self.ast[arg_id].span,
+				});
 			}
 		}
 	}

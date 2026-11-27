@@ -1,0 +1,40 @@
+use thiserror::Error;
+
+use crate::errors::Diagnostic;
+use crate::frontend::ast::Span;
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ParseError {
+	#[error("unexpected token `{raw}`")]
+	UnexpectedToken { raw: String, span: Span },
+
+	#[error("{message}")]
+	ExpectedSyntax { message: &'static str, span: Span },
+
+	#[error("invalid assignment target (expected variable, field, or index)")]
+	InvalidAssignTarget { span: Span },
+
+	#[error("unclosed `${{` in string interpolation")]
+	UnclosedInterpolation { span: Span },
+
+	#[error("unexpected trailing tokens in string interpolation")]
+	TrailingInterpolationTokens { span: Span },
+
+	#[error("expected number after `-` in pattern")]
+	InvalidNegativePattern { span: Span },
+}
+
+impl From<ParseError> for Diagnostic {
+	fn from(err: ParseError) -> Self {
+		let msg = err.to_string();
+		let span = match err {
+			ParseError::UnexpectedToken { span, .. }
+			| ParseError::ExpectedSyntax { span, .. }
+			| ParseError::InvalidAssignTarget { span }
+			| ParseError::UnclosedInterpolation { span }
+			| ParseError::TrailingInterpolationTokens { span }
+			| ParseError::InvalidNegativePattern { span } => span,
+		};
+		Diagnostic::error(msg, span)
+	}
+}

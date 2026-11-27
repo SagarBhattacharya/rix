@@ -8,10 +8,10 @@ use rustc_hash::FxHashMap;
 use typed_index_collections::{TiVec, ti_vec};
 
 use crate::frontend::ast::{AstRepo, ExprId, FnDecl, ItemKind, Param, Program, Span, StmtId, Symbol, TypeAnn};
+use crate::errors::SemaError;
 use crate::frontend::semantic::check::types::{Callee, CheckedModule, VarAccess};
 use crate::frontend::semantic::collect::syms::{FnSigInfo, SymbolEnv};
 use crate::frontend::semantic::collect::types::{NominalKind, TypeId, resolve_type_ann};
-use crate::frontend::semantic::SemaError;
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum LocalBinding {
@@ -203,12 +203,11 @@ impl<'a> Checker<'a> {
 					LocalBinding::Immutable { span, .. } | LocalBinding::Mutable { span, .. } => span,
 					LocalBinding::Poisoned => *span,
 				};
-				self.errors.push(SemaError::with_note(
-					format!("duplicate parameter `{}`", self.sym_name(*name)),
-					*span,
-					prev_span,
-					"first declared here",
-				));
+				self.errors.push(SemaError::DuplicateParam {
+					name: self.sym_name(*name).to_string(),
+					span: *span,
+					first_defined: prev_span,
+				});
 				self.bind(*name, LocalBinding::Poisoned);
 				explicit_idx += 1;
 				continue;

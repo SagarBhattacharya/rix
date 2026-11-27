@@ -61,7 +61,7 @@ impl Parser<'_, '_> {
 	pub(crate) fn parse_delimited<T, F>(
 		&mut self,
 		terminator: Token,
-		close_msg: &str,
+		close_msg: &'static str,
 		mut parse_item: F,
 	) -> Result<(Vec<T>, u32), ()>
 	where

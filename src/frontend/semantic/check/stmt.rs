@@ -2,7 +2,7 @@ use crate::frontend::ast::{AssignOp, Block, ExprId, ExprKind, StmtId, StmtKind};
 use crate::frontend::semantic::check::types::VarAccess;
 use crate::frontend::semantic::check::{Checker, LocalBinding};
 use crate::frontend::semantic::collect::types::{TypeId, TypeKind};
-use crate::frontend::semantic::SemaError;
+use crate::errors::SemaError;
 
 impl Checker<'_> {
 	pub(super) fn check_block(&mut self, block: &Block) -> TypeId {
@@ -32,14 +32,11 @@ impl Checker<'_> {
 					Some(ann) => {
 						let ann_ty = self.resolve_ann(ann);
 						if !self.env.is_assignable(ann_ty, init_ty) {
-							self.errors.push(SemaError::new(
-								format!(
-									"mismatched types: expected `{}`, found `{}`",
-									self.ty_name(ann_ty),
-									self.ty_name(init_ty)
-								),
-								self.ast[*init].span,
-							));
+							self.errors.push(SemaError::TypeMismatch {
+								expected: self.ty_name(ann_ty),
+								found: self.ty_name(init_ty),
+								span: self.ast[*init].span,
+							});
 						}
 						ann_ty
 					}
@@ -51,12 +48,11 @@ impl Checker<'_> {
 						LocalBinding::Immutable { span, .. } | LocalBinding::Mutable { span, .. } => span,
 						LocalBinding::Poisoned => stmt.span,
 					};
-					self.errors.push(SemaError::with_note(
-						format!("`{}` is already declared in this scope", self.sym_name(*name)),
-						stmt.span,
-						prev_span,
-						"previously declared here",
-					));
+					self.errors.push(SemaError::DuplicateLocal {
+						name: self.sym_name(*name).to_string(),
+						span: stmt.span,
+						first_defined: prev_span,
+					});
 					self.bind(*name, LocalBinding::Poisoned);
 					return;
 				}
@@ -98,30 +94,25 @@ impl Checker<'_> {
 
 			StmtKind::Break => {
 				if self.loop_depth == 0 {
-					self.errors.push(SemaError::new(
-						"`break` used outside of a loop",
-						stmt.span,
-					));
+					self.errors.push(SemaError::BreakOutsideLoop { span: stmt.span });
 				}
 			}
 
 			StmtKind::Continue => {
 				if self.loop_depth == 0 {
-					self.errors.push(SemaError::new(
-						"`continue` used outside of a loop",
-						stmt.span,
-					));
+					self.errors.push(SemaError::ContinueOutsideLoop { span: stmt.span });
 				}
 			}
 
 			StmtKind::While { cond, body } => {
 				let cond_ty = self.check_expr(*cond);
 				if cond_ty != TypeId::BOOL && cond_ty != TypeId::UNKNOWN {
-					self.errors.push(SemaError::new(
-						format!("`while` condition must be `Bool`, found `{}`", self.ty_name(cond_ty)),
-						self.ast[*cond].span,
-					));
+					self.errors.push(SemaError::WhileCondNotBool {
+						found: self.ty_name(cond_ty),
+						span: self.ast[*cond].span,
+					});
 				}
+				
 				self.loop_depth += 1;
 				self.check_block(body);
 				self.loop_depth -= 1;
@@ -137,10 +128,10 @@ impl Checker<'_> {
 					TypeKind::List(elem) => elem,
 					TypeKind::Unknown => TypeId::UNKNOWN,
 					_ => {
-						self.errors.push(SemaError::new(
-							format!("cannot iterate over value of type `{}`", self.ty_name(iter_ty)),
-							self.ast[*iter].span,
-						));
+						self.errors.push(SemaError::NotIterable {
+							found: self.ty_name(iter_ty),
+							span: self.ast[*iter].span,
+						});
 						TypeId::UNKNOWN
 					}
 				};
@@ -173,45 +164,38 @@ impl Checker<'_> {
 					self.record_ident_access(target_id, VarAccess::Mutable);
 					self.expr_types[target_id] = ty;
 					if !self.env.is_assignable(ty, val_ty) {
-						self.errors.push(SemaError::new(
-							format!(
-								"cannot assign `{}` to variable `{}` of type `{}`",
-								self.ty_name(val_ty),
-								self.sym_name(*name),
-								self.ty_name(ty)
-							),
-							self.ast[value_id].span,
-						));
+						self.errors.push(SemaError::AssignVarTypeMismatch {
+							name: self.sym_name(*name).to_string(),
+							expected: self.ty_name(ty),
+							found: self.ty_name(val_ty),
+							span: self.ast[value_id].span,
+						});
 					}
 				}
 				Some(LocalBinding::Immutable { span, .. }) => {
-					self.errors.push(SemaError::with_note(
-						format!("cannot assign to `final` variable `{}`", self.sym_name(*name)),
-						target.span,
-						span,
-						"declared as `final` here",
-					));
+					self.errors.push(SemaError::AssignToFinal {
+						name: self.sym_name(*name).to_string(),
+						span: target.span,
+						declared_at: span,
+					});
 				}
 				Some(LocalBinding::Poisoned) => {}
 				None => {
-					self.errors.push(SemaError::new(
-						format!("undefined variable `{}`", self.sym_name(*name)),
-						target.span,
-					));
+					self.errors.push(SemaError::UndefinedVariable {
+						name: self.sym_name(*name).to_string(),
+						span: target.span,
+					});
 				}
 			},
 
 			ExprKind::FieldAccess { .. } => {
 				let field_ty = self.check_expr(target_id);
 				if !self.env.is_assignable(field_ty, val_ty) {
-					self.errors.push(SemaError::new(
-						format!(
-							"cannot assign `{}` to field of type `{}`",
-							self.ty_name(val_ty),
-							self.ty_name(field_ty)
-						),
-						self.ast[value_id].span,
-					));
+					self.errors.push(SemaError::AssignFieldTypeMismatch {
+						expected: self.ty_name(field_ty),
+						found: self.ty_name(val_ty),
+						span: self.ast[value_id].span,
+					});
 				}
 			}
 
@@ -219,14 +203,11 @@ impl Checker<'_> {
 				let elem_ty = self.check_index(target.span, *object, *index);
 				self.expr_types[target_id] = elem_ty;
 				if !self.env.is_assignable(elem_ty, val_ty) {
-					self.errors.push(SemaError::new(
-						format!(
-							"cannot assign `{}` to list element of type `{}`",
-							self.ty_name(val_ty),
-							self.ty_name(elem_ty)
-						),
-						self.ast[value_id].span,
-					));
+					self.errors.push(SemaError::AssignIndexTypeMismatch {
+						expected: self.ty_name(elem_ty),
+						found: self.ty_name(val_ty),
+						span: self.ast[value_id].span,
+					});
 				}
 			}
 

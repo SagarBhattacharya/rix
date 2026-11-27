@@ -191,7 +191,7 @@ impl Parser<'_, '_> {
 	fn parse_member_list<T, F>(
 		&mut self,
 		consume_semi: bool,
-		close_msg: &str,
+		close_msg: &'static str,
 		mut parse_member: F,
 	) -> Result<(Vec<T>, Span), ()>
 	where

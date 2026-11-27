@@ -4,7 +4,7 @@ use crate::frontend::ast::{BinaryOp, ExprId, ExprKind, FieldInit, Span, Symbol, 
 use crate::frontend::semantic::check::types::VarAccess;
 use crate::frontend::semantic::check::{Checker, LocalBinding};
 use crate::frontend::semantic::collect::types::{TypeId, TypeKind};
-use crate::frontend::semantic::SemaError;
+use crate::errors::SemaError;
 
 impl Checker<'_> {
 	pub(super) fn check_expr(&mut self, expr_id: ExprId) -> TypeId {
@@ -32,10 +32,10 @@ impl Checker<'_> {
 				}
 				Some(LocalBinding::Poisoned) => TypeId::UNKNOWN,
 				None => {
-					self.errors.push(SemaError::new(
-						format!("undefined variable `{}`", self.sym_name(*name)),
-						expr.span,
-					));
+					self.errors.push(SemaError::UndefinedVariable {
+						name: self.sym_name(*name).to_string(),
+						span: expr.span,
+					});
 					TypeId::UNKNOWN
 				}
 			},
@@ -45,19 +45,21 @@ impl Checker<'_> {
 				match op {
 					UnaryOp::Neg => {
 						if !matches!(inner_ty, TypeId::INT | TypeId::FLOAT | TypeId::UNKNOWN) {
-							self.errors.push(SemaError::new(
-								format!("cannot apply unary `-` to `{}`", self.ty_name(inner_ty)),
-								expr.span,
-							));
+							self.errors.push(SemaError::InvalidUnaryOperand {
+								op: "-",
+								found: self.ty_name(inner_ty),
+								span: expr.span,
+							});
 						}
 						inner_ty
 					}
 					UnaryOp::Not => {
 						if !matches!(inner_ty, TypeId::BOOL | TypeId::UNKNOWN) {
-							self.errors.push(SemaError::new(
-								format!("cannot apply unary `!` to `{}`", self.ty_name(inner_ty)),
-								expr.span,
-							));
+							self.errors.push(SemaError::InvalidUnaryOperand {
+								op: "!",
+								found: self.ty_name(inner_ty),
+								span: expr.span,
+							});
 						}
 						TypeId::BOOL
 					}
@@ -90,10 +92,10 @@ impl Checker<'_> {
 			} => {
 				let cond_ty = self.check_expr(*cond);
 				if cond_ty != TypeId::BOOL && cond_ty != TypeId::UNKNOWN {
-					self.errors.push(SemaError::new(
-						format!("`if` condition must be `Bool`, found `{}`", self.ty_name(cond_ty)),
-						self.ast[*cond].span,
-					));
+					self.errors.push(SemaError::IfCondNotBool {
+						found: self.ty_name(cond_ty),
+						span: self.ast[*cond].span,
+					});
 				}
 				let then_ty = self.check_block(then_branch);
 				match else_branch {
@@ -119,10 +121,10 @@ impl Checker<'_> {
 						return match info.fields.get(field) {
 							Some(&field_ty) => field_ty,
 							None => {
-								self.errors.push(SemaError::new(
-									format!("no field `{}` on struct", self.sym_name(*field)),
-									expr.span,
-								));
+								self.errors.push(SemaError::NoSuchField {
+									field: self.sym_name(*field).to_string(),
+									span: expr.span,
+								});
 								TypeId::UNKNOWN
 							}
 						};
@@ -145,10 +147,7 @@ impl Checker<'_> {
 
 			ExprKind::Try(inner) => {
 				self.check_expr(*inner);
-				self.errors.push(SemaError::new(
-					"`?` try operator is not yet supported",
-					expr.span,
-				));
+				self.errors.push(SemaError::UnsupportedTryOperator { span: expr.span });
 				TypeId::UNKNOWN
 			}
 
@@ -189,10 +188,10 @@ impl Checker<'_> {
 			BinaryOp::And | BinaryOp::Or => {
 				for (operand, ty) in [(lhs, lhs_ty), (rhs, rhs_ty)] {
 					if ty != TypeId::BOOL && ty != TypeId::UNKNOWN {
-						self.errors.push(SemaError::new(
-							format!("logical operator expects `Bool`, found `{}`", self.ty_name(ty)),
-							self.ast[operand].span,
-						));
+						self.errors.push(SemaError::LogicalOperandNotBool {
+							found: self.ty_name(ty),
+							span: self.ast[operand].span,
+						});
 					}
 				}
 				TypeId::BOOL
@@ -219,20 +218,20 @@ impl Checker<'_> {
 		let idx_ty = self.check_expr(index);
 
 		if idx_ty != TypeId::INT && idx_ty != TypeId::UNKNOWN {
-			self.errors.push(SemaError::new(
-				format!("list index must be `Int`, found `{}`", self.ty_name(idx_ty)),
-				self.ast[index].span,
-			));
+			self.errors.push(SemaError::IndexNotInt {
+				found: self.ty_name(idx_ty),
+				span: self.ast[index].span,
+			});
 		}
 
 		match self.env.types.kind(obj_ty) {
 			TypeKind::List(elem_ty) => elem_ty,
 			TypeKind::Unknown => TypeId::UNKNOWN,
 			_ => {
-				self.errors.push(SemaError::new(
-					format!("cannot index into value of type `{}`", self.ty_name(obj_ty)),
+				self.errors.push(SemaError::CannotIndexType {
+					found: self.ty_name(obj_ty),
 					span,
-				));
+				});
 				TypeId::UNKNOWN
 			}
 		}
@@ -244,10 +243,10 @@ impl Checker<'_> {
 			for f in fields {
 				self.check_expr(f.value);
 			}
-			self.errors.push(SemaError::new(
-				format!("undefined struct `{struct_name}`"),
+			self.errors.push(SemaError::UndefinedStruct {
+				name: struct_name.to_string(),
 				span,
-			));
+			});
 			return TypeId::UNKNOWN;
 		};
 
@@ -256,28 +255,27 @@ impl Checker<'_> {
 			let val_ty = self.check_expr(f.value);
 			let field_name = self.sym_name(f.name);
 			let Some(&expected_ty) = info.fields.get(&f.name) else {
-				self.errors.push(SemaError::new(
-					format!("struct `{struct_name}` has no field `{field_name}`"),
-					f.span,
-				));
+				self.errors.push(SemaError::UnknownStructField {
+					struct_name: struct_name.to_string(),
+					field: field_name.to_string(),
+					span: f.span,
+				});
 				continue;
 			};
 			if !seen.insert(f.name) {
-				self.errors.push(SemaError::new(
-					format!("field `{field_name}` specified more than once"),
-					f.span,
-				));
+				self.errors.push(SemaError::DuplicateFieldInit {
+					field: field_name.to_string(),
+					span: f.span,
+				});
 				continue;
 			}
 			if !self.env.is_assignable(expected_ty, val_ty) {
-				self.errors.push(SemaError::new(
-					format!(
-						"mismatched type for field `{field_name}`: expected `{}`, found `{}`",
-						self.ty_name(expected_ty),
-						self.ty_name(val_ty)
-					),
-					self.ast[f.value].span,
-				));
+				self.errors.push(SemaError::FieldInitTypeMismatch {
+					field: field_name.to_string(),
+					expected: self.ty_name(expected_ty),
+					found: self.ty_name(val_ty),
+					span: self.ast[f.value].span,
+				});
 			}
 		}
 
@@ -288,13 +286,11 @@ impl Checker<'_> {
 			.map(|&k| self.sym_name(k))
 			.collect();
 		if !missing.is_empty() {
-			self.errors.push(SemaError::new(
-				format!(
-					"missing field(s) in `{struct_name}` initializer: {}",
-					missing.join(", ")
-				),
+			self.errors.push(SemaError::MissingStructFields {
+				struct_name: struct_name.to_string(),
+				missing: missing.join(", "),
 				span,
-			));
+			});
 		}
 
 		self.env.types.intern_struct(info.type_id, name)

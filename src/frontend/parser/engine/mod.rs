@@ -4,9 +4,10 @@ pub mod shared;
 #[cfg(test)]
 mod tests;
 
-use crate::diag::DiagBag;
+use crate::errors::{DiagBag, ParseError};
 use crate::frontend::ast::{
-	AstRepo, ExprId, ExprKind, ItemId, ItemKind, PatternId, PatternKind, Span, StmtId, StmtKind,
+	AstRepo, ExprId, ExprKind, ItemId, ItemKind,
+	PatternId, PatternKind, Span, StmtId, StmtKind,
 	Symbol,
 };
 use crate::frontend::lexer::Token;
@@ -51,7 +52,10 @@ impl<'src, 'a> Parser<'src, 'a> {
 			);
 			match tok {
 				Ok(kind) => tokens.push(SpannedToken { kind, span }),
-				Err(()) => diag.err(format!("unexpected token `{}`", &src[raw_span]), span),
+				Err(()) => diag.emit(ParseError::UnexpectedToken {
+					raw: src[raw_span].to_string(),
+					span,
+				}),
 			}
 		}
 
@@ -155,27 +159,27 @@ impl<'src, 'a> Parser<'src, 'a> {
 		}
 	}
 
-	pub(crate) fn expect(&mut self, expected: Token, msg: &str) -> Result<SpannedToken, ()> {
+	pub(crate) fn expect(&mut self, expected: Token, message: &'static str) -> Result<SpannedToken, ()> {
 		if self.at(expected) {
 			Ok(self.bump())
 		} else {
-			self.error_here(msg);
+			self.error_here(message);
 			Err(())
 		}
 	}
 
-	pub(crate) fn expect_ident(&mut self, msg: &str) -> Result<(Symbol, Span), ()> {
-		let tok = self.expect(Token::Ident, msg)?;
+	pub(crate) fn expect_ident(&mut self, message: &'static str) -> Result<(Symbol, Span), ()> {
+		let tok = self.expect(Token::Ident, message)?;
 		let sym = self.intern(self.slice(tok.span));
 		Ok((sym, tok.span))
 	}
 
-	pub(crate) fn error_here(&mut self, msg: impl Into<String>) {
-		self.error_at(msg, self.span());
+	pub(crate) fn error_here(&mut self, message: &'static str) {
+		self.error_at(message, self.span());
 	}
 
-	pub(crate) fn error_at(&mut self, msg: impl Into<String>, span: Span) {
-		self.diag.err(msg, span);
+	pub(crate) fn error_at(&mut self, message: &'static str, span: Span) {
+		self.diag.emit(ParseError::ExpectedSyntax { message, span });
 	}
 
 	/// Advances until any token in `stop_set` or `Eof` is reached.

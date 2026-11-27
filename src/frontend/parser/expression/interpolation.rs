@@ -1,3 +1,4 @@
+use crate::errors::ParseError;
 use crate::frontend::ast::{BinaryOp, ExprId, ExprKind, Span};
 use crate::frontend::parser::engine::Parser;
 use crate::frontend::parser::engine::shared::unescape_literal;
@@ -9,7 +10,7 @@ impl Parser<'_, '_> {
 		let lit_span = self.bump().span;
 		let raw = self.slice(lit_span);
 		if raw.len() < 2 || !raw.ends_with('"') {
-			self.error_at("unclosed `${` in string interpolation", lit_span);
+			self.diag.emit(ParseError::UnclosedInterpolation { span: lit_span });
 			return Err(());
 		}
 
@@ -70,10 +71,9 @@ impl Parser<'_, '_> {
 	) -> Result<(ExprId, usize), ()> {
 		let expr_start = dollar_idx + 2;
 		let Some(close_idx) = scan_interpolated_brace(inner.as_bytes(), expr_start) else {
-			self.error_at(
-				"unclosed `${` in string interpolation",
-				Span::new(base + dollar_idx as u32, lit_end),
-			);
+			self.diag.emit(ParseError::UnclosedInterpolation {
+				span: Span::new(base + dollar_idx as u32, lit_end),
+			});
 			return Err(());
 		};
 
@@ -87,7 +87,9 @@ impl Parser<'_, '_> {
 
 		let expr = sub_parser.parse_expr()?;
 		if !sub_parser.at(crate::frontend::lexer::Token::Eof) {
-			sub_parser.error_here("unexpected trailing tokens in string interpolation");
+			sub_parser.diag.emit(ParseError::TrailingInterpolationTokens {
+				span: sub_parser.span(),
+			});
 			return Err(());
 		}
 

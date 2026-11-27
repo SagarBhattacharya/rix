@@ -4,9 +4,7 @@ use std::process::Command;
 
 use rix::backend::codegen::emit_qbe;
 use rix::backend::rix_ir::lower::RixModuleBuilder;
-use rix::diag::DiagBag;
-use rix::frontend::ast::AstRepo;
-use rix::frontend::parser::engine::Parser;
+use rix::errors::DiagBag;
 use rix::frontend::{parse_source, semantic};
 
 #[test]

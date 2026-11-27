@@ -43,7 +43,7 @@ impl<'src> Parser<'src, '_> {
 		})
 	}
 
-	fn parse_param_list(&mut self, open_msg: &str) -> Result<(Vec<Param>, u32), ()> {
+	fn parse_param_list(&mut self, open_msg: &'static str) -> Result<(Vec<Param>, u32), ()> {
 		self.expect(Token::LParen, open_msg)?;
 		self.parse_delimited(
 			Token::RParen,

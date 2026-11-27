@@ -8,7 +8,7 @@ use crate::frontend::ast::{
 use crate::frontend::semantic::check::{Checker, LocalBinding};
 use crate::frontend::semantic::collect::syms::VariantShape;
 use crate::frontend::semantic::collect::types::{TypeId, TypeKind};
-use crate::frontend::semantic::SemaError;
+use crate::errors::SemaError;
 
 impl Checker<'_> {
 	pub(super) fn check_enum_init(
@@ -23,10 +23,10 @@ impl Checker<'_> {
 
 		let Some(enum_info) = self.env.enum_defs.get(&enum_name).cloned() else {
 			self.check_enum_payload_exprs(payload);
-			self.errors.push(SemaError::new(
-				format!("undefined enum `{enum_str}`"),
+			self.errors.push(SemaError::UndefinedEnum {
+				name: enum_str.to_string(),
 				span,
-			));
+			});
 			return TypeId::UNKNOWN;
 		};
 
@@ -34,10 +34,11 @@ impl Checker<'_> {
 
 		let Some(var_info) = enum_info.variants.get(&variant) else {
 			self.check_enum_payload_exprs(payload);
-			self.errors.push(SemaError::new(
-				format!("enum `{enum_str}` has no variant `{var_str}`"),
+			self.errors.push(SemaError::UndefinedEnumVariant {
+				enum_name: enum_str.to_string(),
+				variant: var_str.to_string(),
 				span,
-			));
+			});
 			return enum_ty;
 		};
 
@@ -45,26 +46,22 @@ impl Checker<'_> {
 			(VariantShape::Unit, EnumInitPayload::Unit) => {}
 			(VariantShape::Tuple(expected_tys), EnumInitPayload::Tuple(exprs)) => {
 				if exprs.len() != expected_tys.len() {
-					self.errors.push(SemaError::new(
-						format!(
-							"variant `{enum_str}::{var_str}` expects {} item(s), found {}",
-							expected_tys.len(),
-							exprs.len()
-						),
+					self.errors.push(SemaError::EnumTupleArityMismatch {
+						enum_name: enum_str.to_string(),
+						variant: var_str.to_string(),
+						expected: expected_tys.len(),
+						found: exprs.len(),
 						span,
-					));
+					});
 				}
 				for (&expr_id, &expected) in exprs.iter().zip(expected_tys) {
 					let actual = self.check_expr(expr_id);
 					if !self.env.is_assignable(expected, actual) {
-						self.errors.push(SemaError::new(
-							format!(
-								"mismatched variant payload: expected `{}`, found `{}`",
-								self.ty_name(expected),
-								self.ty_name(actual)
-							),
-							self.ast[expr_id].span,
-						));
+						self.errors.push(SemaError::EnumTuplePayloadTypeMismatch {
+							expected: self.ty_name(expected),
+							found: self.ty_name(actual),
+							span: self.ast[expr_id].span,
+						});
 					}
 				}
 				for &expr_id in exprs.iter().skip(expected_tys.len()) {
@@ -76,10 +73,11 @@ impl Checker<'_> {
 			}
 			_ => {
 				self.check_enum_payload_exprs(payload);
-				self.errors.push(SemaError::new(
-					format!("mismatched payload kind for `{enum_str}::{var_str}`"),
+				self.errors.push(SemaError::EnumPayloadKindMismatch {
+					enum_name: enum_str.to_string(),
+					variant: var_str.to_string(),
 					span,
-				));
+				});
 			}
 		}
 
@@ -118,28 +116,28 @@ impl Checker<'_> {
 			let val_ty = self.check_expr(init.value);
 			let field_str = self.sym_name(init.name);
 			let Some(&expected_ty) = declared.get(&init.name) else {
-				self.errors.push(SemaError::new(
-					format!("variant `{enum_str}::{var_str}` has no field `{field_str}`"),
-					init.span,
-				));
+				self.errors.push(SemaError::UnknownVariantField {
+					enum_name: enum_str.to_string(),
+					variant: var_str.to_string(),
+					field: field_str.to_string(),
+					span: init.span,
+				});
 				continue;
 			};
 			if !seen.insert(init.name) {
-				self.errors.push(SemaError::new(
-					format!("duplicate field `{field_str}` in initializer"),
-					init.span,
-				));
+				self.errors.push(SemaError::DuplicateVariantFieldInit {
+					field: field_str.to_string(),
+					span: init.span,
+				});
 				continue;
 			}
 			if !self.env.is_assignable(expected_ty, val_ty) {
-				self.errors.push(SemaError::new(
-					format!(
-						"mismatched type for field `{field_str}`: expected `{}`, found `{}`",
-						self.ty_name(expected_ty),
-						self.ty_name(val_ty)
-					),
-					self.ast[init.value].span,
-				));
+				self.errors.push(SemaError::FieldInitTypeMismatch {
+					field: field_str.to_string(),
+					expected: self.ty_name(expected_ty),
+					found: self.ty_name(val_ty),
+					span: self.ast[init.value].span,
+				});
 			}
 		}
 
@@ -149,13 +147,12 @@ impl Checker<'_> {
 			.map(|&k| self.sym_name(k))
 			.collect();
 		if !missing.is_empty() {
-			self.errors.push(SemaError::new(
-				format!(
-					"missing field(s) in `{enum_str}::{var_str}` initializer: {}",
-					missing.join(", ")
-				),
+			self.errors.push(SemaError::MissingVariantFields {
+				enum_name: enum_str.to_string(),
+				variant: var_str.to_string(),
+				missing: missing.join(", "),
 				span,
-			));
+			});
 		}
 	}
 
@@ -169,10 +166,7 @@ impl Checker<'_> {
 		let scrutinee_ty = self.check_expr(scrutinee);
 
 		if arms.is_empty() {
-			self.errors.push(SemaError::new(
-				"`match` must have at least one arm",
-				match_span,
-			));
+			self.errors.push(SemaError::EmptyMatch { span: match_span });
 			return TypeId::UNKNOWN;
 		}
 
@@ -203,10 +197,10 @@ impl Checker<'_> {
 
 			PatternKind::Ident(name) => {
 				if self.current_binding(*name).is_some() {
-					self.errors.push(SemaError::new(
-						format!("duplicate binding `{}` in pattern", self.sym_name(*name)),
-						pattern.span,
-					));
+					self.errors.push(SemaError::DuplicatePatternBinding {
+						name: self.sym_name(*name).to_string(),
+						span: pattern.span,
+					});
 					return;
 				}
 				self.bind(
@@ -220,57 +214,60 @@ impl Checker<'_> {
 
 			PatternKind::Int(_) => {
 				if !matches!(expected_ty, TypeId::INT | TypeId::UNKNOWN) {
-					self.errors.push(SemaError::new(
-						format!("mismatched pattern: expected `{}`, found `Int`", self.ty_name(expected_ty)),
-						pattern.span,
-					));
+					self.errors.push(SemaError::PatternTypeMismatch {
+						expected: self.ty_name(expected_ty),
+						found: "Int",
+						span: pattern.span,
+					});
 				}
 			}
 
 			PatternKind::Bool(_) => {
 				if !matches!(expected_ty, TypeId::BOOL | TypeId::UNKNOWN) {
-					self.errors.push(SemaError::new(
-						format!("mismatched pattern: expected `{}`, found `Bool`", self.ty_name(expected_ty)),
-						pattern.span,
-					));
+					self.errors.push(SemaError::PatternTypeMismatch {
+						expected: self.ty_name(expected_ty),
+						found: "Bool",
+						span: pattern.span,
+					});
 				}
 			}
 
 			PatternKind::Struct { name, fields } => {
 				let struct_str = self.sym_name(*name);
 				let Some(info) = self.env.struct_defs.get(name).cloned() else {
-					self.errors.push(SemaError::new(
-						format!("undefined struct `{struct_str}` in pattern"),
-						pattern.span,
-					));
+					self.errors.push(SemaError::UndefinedStructInPattern {
+						name: struct_str.to_string(),
+						span: pattern.span,
+					});
 					return;
 				};
 				if let TypeKind::Struct(expected_id) = self.env.types.kind(expected_ty)
 					&& expected_id != info.type_id
 				{
-					self.errors.push(SemaError::new(
-						format!("mismatched struct pattern `{struct_str}`"),
-						pattern.span,
-					));
+					self.errors.push(SemaError::StructPatternTypeMismatch {
+						name: struct_str.to_string(),
+						span: pattern.span,
+					});
 				}
 
 				for fp in fields {
 					let field_str = self.sym_name(fp.name);
 					let Some(&field_ty) = info.fields.get(&fp.name) else {
-						self.errors.push(SemaError::new(
-							format!("struct `{struct_str}` has no field `{field_str}`"),
-							fp.span,
-						));
+						self.errors.push(SemaError::UnknownStructField {
+							struct_name: struct_str.to_string(),
+							field: field_str.to_string(),
+							span: fp.span,
+						});
 						continue;
 					};
 					match fp.pattern {
 						Some(sub_pat) => self.check_pattern(sub_pat, field_ty),
 						None => {
 							if self.current_binding(fp.name).is_some() {
-								self.errors.push(SemaError::new(
-									format!("duplicate binding `{field_str}` in pattern"),
-									fp.span,
-								));
+								self.errors.push(SemaError::DuplicatePatternBinding {
+									name: field_str.to_string(),
+									span: fp.span,
+								});
 							} else {
 								self.bind(
 									fp.name,
@@ -293,26 +290,27 @@ impl Checker<'_> {
 				let enum_str = self.sym_name(*enum_name);
 				let var_str = self.sym_name(*variant);
 				let Some(enum_info) = self.env.enum_defs.get(enum_name).cloned() else {
-					self.errors.push(SemaError::new(
-						format!("undefined enum `{enum_str}` in pattern"),
-						pattern.span,
-					));
+					self.errors.push(SemaError::UndefinedEnumInPattern {
+						name: enum_str.to_string(),
+						span: pattern.span,
+					});
 					return;
 				};
 				if let TypeKind::Enum(expected_id) = self.env.types.kind(expected_ty)
 					&& expected_id != enum_info.enum_id
 				{
-					self.errors.push(SemaError::new(
-						format!("mismatched enum pattern `{enum_str}`"),
-						pattern.span,
-					));
+					self.errors.push(SemaError::EnumPatternTypeMismatch {
+						name: enum_str.to_string(),
+						span: pattern.span,
+					});
 				}
 
 				let Some(var_info) = enum_info.variants.get(variant).cloned() else {
-					self.errors.push(SemaError::new(
-						format!("enum `{enum_str}` has no variant `{var_str}`"),
-						pattern.span,
-					));
+					self.errors.push(SemaError::UndefinedEnumVariant {
+						enum_name: enum_str.to_string(),
+						variant: var_str.to_string(),
+						span: pattern.span,
+					});
 					return;
 				};
 
@@ -320,14 +318,13 @@ impl Checker<'_> {
 					(VariantShape::Unit, EnumPatternPayload::Unit) => {}
 					(VariantShape::Tuple(item_tys), EnumPatternPayload::Tuple(sub_pats)) => {
 						if sub_pats.len() != item_tys.len() {
-							self.errors.push(SemaError::new(
-								format!(
-									"variant `{enum_str}::{var_str}` expects {} item(s), found {}",
-									item_tys.len(),
-									sub_pats.len()
-								),
-								pattern.span,
-							));
+							self.errors.push(SemaError::EnumTupleArityMismatch {
+								enum_name: enum_str.to_string(),
+								variant: var_str.to_string(),
+								expected: item_tys.len(),
+								found: sub_pats.len(),
+								span: pattern.span,
+							});
 						}
 						for (&sub_pat, &item_ty) in sub_pats.iter().zip(item_tys) {
 							self.check_pattern(sub_pat, item_ty);
@@ -337,22 +334,22 @@ impl Checker<'_> {
 						for fp in fps {
 							let field_str = self.sym_name(fp.name);
 							let Some(&field_ty) = fields.get(&fp.name) else {
-								self.errors.push(SemaError::new(
-									format!(
-										"variant `{enum_str}::{var_str}` has no field `{field_str}`"
-									),
-									fp.span,
-								));
+								self.errors.push(SemaError::UnknownVariantField {
+									enum_name: enum_str.to_string(),
+									variant: var_str.to_string(),
+									field: field_str.to_string(),
+									span: fp.span,
+								});
 								continue;
 							};
 							match fp.pattern {
 								Some(sub_pat) => self.check_pattern(sub_pat, field_ty),
 								None => {
 									if self.current_binding(fp.name).is_some() {
-										self.errors.push(SemaError::new(
-											format!("duplicate binding `{field_str}` in pattern"),
-											fp.span,
-										));
+										self.errors.push(SemaError::DuplicatePatternBinding {
+											name: field_str.to_string(),
+											span: fp.span,
+										});
 									} else {
 										self.bind(
 											fp.name,
@@ -367,19 +364,19 @@ impl Checker<'_> {
 						}
 					}
 					_ => {
-						self.errors.push(SemaError::new(
-							format!("mismatched pattern kind for `{enum_str}::{var_str}`"),
-							pattern.span,
-						));
+						self.errors.push(SemaError::EnumPatternKindMismatch {
+							enum_name: enum_str.to_string(),
+							variant: var_str.to_string(),
+							span: pattern.span,
+						});
 					}
 				}
 			}
 
 			PatternKind::Float(_) | PatternKind::Str(_) => {
-				self.errors.push(SemaError::new(
-					"float and string literal patterns are not yet supported",
-					pattern.span,
-				));
+				self.errors.push(SemaError::UnsupportedLiteralPattern {
+					span: pattern.span,
+				});
 			}
 
 			PatternKind::Error => {}
@@ -448,10 +445,10 @@ impl Checker<'_> {
 				missing.sort();
 
 				if !missing.is_empty() {
-					self.errors.push(SemaError::new(
-						format!("non-exhaustive patterns: `{}` not covered", missing.join("`, `")),
-						match_span,
-					));
+					self.errors.push(SemaError::NonExhaustiveMatch {
+						missing: format!("`{}` not covered", missing.join("`, `")),
+						span: match_span,
+					});
 					return false;
 				}
 				true
@@ -474,10 +471,10 @@ impl Checker<'_> {
 						(true, false) => "`false`",
 						(true, true) => unreachable!(),
 					};
-					self.errors.push(SemaError::new(
-						format!("non-exhaustive patterns: {missing} not covered"),
-						match_span,
-					));
+					self.errors.push(SemaError::NonExhaustiveMatch {
+						missing: format!("{missing} not covered"),
+						span: match_span,
+					});
 					return false;
 				}
 				true
@@ -490,10 +487,10 @@ impl Checker<'_> {
 			| TypeKind::List(_)
 			| TypeKind::Struct(_)
 			| TypeKind::Interface(_) => {
-				self.errors.push(SemaError::new(
-					"non-exhaustive patterns: wildcard `_` arm required",
-					match_span,
-				));
+				self.errors.push(SemaError::NonExhaustiveMatch {
+					missing: "wildcard `_` arm required".to_string(),
+					span: match_span,
+				});
 				false
 			}
 

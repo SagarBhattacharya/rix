@@ -1,3 +1,4 @@
+use crate::errors::ParseError;
 use crate::frontend::ast::{AssignOp, ExprId, ExprKind, Span, StmtId, StmtKind};
 use crate::frontend::lexer::Token;
 use crate::frontend::parser::engine::Parser;
@@ -48,7 +49,7 @@ impl Parser<'_, '_> {
 		}
 	}
 
-	fn parse_unit_stmt(&mut self, kind: StmtKind, semi_msg: &str) -> Result<StmtId, ()> {
+	fn parse_unit_stmt(&mut self, kind: StmtKind, semi_msg: &'static str) -> Result<StmtId, ()> {
 		let start = self.bump().span;
 		let semi = self.expect(Token::Semi, semi_msg)?;
 		Ok(self.alloc_stmt(kind, start.merge(semi.span)))
@@ -141,10 +142,7 @@ impl Parser<'_, '_> {
 	fn parse_assign_stmt(&mut self, target: ExprId, op: AssignOp) -> StmtId {
 		let target_span = self.ast[target].span;
 		if !self.is_valid_assign_target(target) {
-			self.error_at(
-				"invalid assignment target (expected variable, field, or index)",
-				target_span,
-			);
+			self.diag.emit(ParseError::InvalidAssignTarget { span: target_span });
 		}
 
 		let Ok(value) = self.parse_expr() else {

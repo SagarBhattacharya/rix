@@ -1,5 +1,5 @@
+use crate::errors::SemaError;
 use crate::frontend::ast::{AstRepo, Symbol, TypeAnn};
-use crate::frontend::semantic::SemaError;
 use crate::FxIndexSet;
 
 /// Dense, `Copy` handle to an interned type stored inside a [`TypePool`].
@@ -207,10 +207,10 @@ where
 		}
 		"List" => {
 			if ann.args.len() != 1 {
-				errors.push(SemaError::new(
-					format!("`List` expects 1 type argument, found {}", ann.args.len()),
-					ann.span,
-				));
+				errors.push(SemaError::ListTypeArgArity {
+					found: ann.args.len(),
+					span: ann.span,
+				});
 				return pool.intern_list(TypeId::UNKNOWN);
 			}
 			let inner = resolve_type_ann(ast, &ann.args[0], lookup_nominal, pool, errors);
@@ -230,10 +230,10 @@ where
 				pool.intern_interface(id, ann.name)
 			}
 			None => {
-				errors.push(SemaError::new(
-					format!("unknown type `{other}`"),
-					ann.span,
-				));
+				errors.push(SemaError::UnknownType {
+					name: other.to_string(),
+					span: ann.span,
+				});
 				TypeId::UNKNOWN
 			}
 		},
@@ -242,9 +242,9 @@ where
 
 fn reject_type_args(ast: &AstRepo, ann: &TypeAnn, errors: &mut Vec<SemaError>) {
 	if !ann.args.is_empty() {
-		errors.push(SemaError::new(
-			format!("type `{}` does not take type arguments", ast.resolve(ann.name)),
-			ann.span,
-		));
+		errors.push(SemaError::UnexpectedTypeArgs {
+			name: ast.resolve(ann.name).to_string(),
+			span: ann.span,
+		});
 	}
 }

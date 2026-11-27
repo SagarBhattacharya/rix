@@ -1,5 +1,5 @@
 use enumset::enum_set;
-use crate::diag::DiagBag;
+use crate::errors::DiagBag;
 use crate::frontend::ast::{AstRepo, Span};
 use crate::frontend::lexer::{Token, TokenKind};
 use crate::frontend::parser::engine::Parser;

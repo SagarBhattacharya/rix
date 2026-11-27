@@ -7,7 +7,7 @@ use crate::frontend::ast::{
 	EnumDecl, FieldDef, FnDecl, InterfaceDecl, ItemKind, Param, Program, Span, StructDecl, Symbol,
 	VariantKind,
 };
-use crate::frontend::semantic::SemaError;
+use crate::errors::SemaError;
 use crate::frontend::semantic::collect::syms::{
 	EnumInfo, FnSigInfo, InterfaceInfo, InterfaceMethodInfo, StructInfo, VariantInfo,
 	VariantShape,
@@ -65,17 +65,15 @@ impl Collector<'_> {
 			| DeclaredType::Enum(_, s)
 			| DeclaredType::Interface(_, s) => s,
 		});
+
 		if let Some(prev) = prev_span {
-			self.errors.push(SemaError::with_note(
-				format!("duplicate type `{}`", self.sym_name(name)),
+			self.errors.push(SemaError::DuplicateType {
+				name: self.sym_name(name).to_string(),
 				span,
-				prev,
-				"first defined here",
-			));
+				first_defined: prev,
+			});
 			true
-		} else {
-			false
-		}
+		} else { false }
 	}
 
 	pub(super) fn register_struct(&mut self, decl: &StructDecl, type_id: u32) {
@@ -86,16 +84,12 @@ impl Collector<'_> {
 
 		for field in &decl.fields {
 			if let Some(&prev_span) = field_spans.get(&field.name) {
-				self.errors.push(SemaError::with_note(
-					format!(
-						"duplicate field `{}` in struct `{}`",
-						self.sym_name(field.name),
-						self.sym_name(decl.name)
-					),
-					field.span,
-					prev_span,
-					"first defined here",
-				));
+				self.errors.push(SemaError::DuplicateStructField {
+					field: self.sym_name(field.name).to_string(),
+					struct_name: self.sym_name(decl.name).to_string(),
+					span: field.span,
+					first_defined: prev_span,
+				});
 				continue;
 			}
 			let ty = self.resolve_ann(&field.type_ann);
@@ -124,16 +118,12 @@ impl Collector<'_> {
 
 		for var_def in &decl.variants {
 			if let Some(prev) = variants.get(&var_def.name) {
-				self.errors.push(SemaError::with_note(
-					format!(
-						"duplicate variant `{}` in enum `{}`",
-						self.sym_name(var_def.name),
-						self.sym_name(decl.name)
-					),
-					var_def.span,
-					prev.span,
-					"first defined here",
-				));
+				self.errors.push(SemaError::DuplicateEnumVariant {
+					variant: self.sym_name(var_def.name).to_string(),
+					enum_name: self.sym_name(decl.name).to_string(),
+					span: var_def.span,
+					first_defined: prev.span,
+				});
 				continue;
 			}
 
@@ -180,19 +170,16 @@ impl Collector<'_> {
 
 		for f in field_defs {
 			if let Some(&prev_span) = spans.get(&f.name) {
-				self.errors.push(SemaError::with_note(
-					format!(
-						"duplicate field `{}` in variant `{}::{}`",
-						self.sym_name(f.name),
-						self.sym_name(enum_name),
-						self.sym_name(variant_name)
-					),
-					f.span,
-					prev_span,
-					"first defined here",
-				));
+				self.errors.push(SemaError::DuplicateVariantField {
+					field: self.sym_name(f.name).to_string(),
+					enum_name: self.sym_name(enum_name).to_string(),
+					variant: self.sym_name(variant_name).to_string(),
+					span: f.span,
+					first_defined: prev_span,
+				});
 				continue;
 			}
+			
 			let ty = self.resolve_ann(&f.type_ann);
 			spans.insert(f.name, f.span);
 			fields.insert(f.name, ty);
@@ -209,23 +196,22 @@ impl Collector<'_> {
 		for sig in &decl.methods {
 			let method_str = self.sym_name(sig.name);
 			if let Some(prev) = methods.get(&sig.name) {
-				self.errors.push(SemaError::with_note(
-					format!("duplicate method `{method_str}` in interface `{iface_str}`"),
-					sig.span,
-					prev.span,
-					"first defined here",
-				));
+				self.errors.push(SemaError::DuplicateInterfaceMethod {
+					method: method_str.to_string(),
+					interface: iface_str.to_string(),
+					span: sig.span,
+					first_defined: prev.span,
+				});
 				continue;
 			}
 
 			let (has_self, params) = self.collect_method_params(&sig.params);
 			if !has_self {
-				self.errors.push(SemaError::new(
-					format!(
-						"method `{method_str}` in interface `{iface_str}` must take `self` as its first parameter"
-					),
-					sig.span,
-				));
+				self.errors.push(SemaError::InterfaceMethodMissingSelf {
+					method: method_str.to_string(),
+					interface: iface_str.to_string(),
+					span: sig.span,
+				});
 			}
 
 			let ret_type = sig
@@ -259,20 +245,19 @@ impl Collector<'_> {
 	pub(super) fn register_fn(&mut self, decl: &FnDecl) {
 		let fn_name = self.sym_name(decl.name);
 		if BuiltinFn::from_name(fn_name).is_some() {
-			self.errors.push(SemaError::new(
-				format!("cannot redefine built-in function `{fn_name}`"),
-				decl.span,
-			));
+			self.errors.push(SemaError::RedefineBuiltin {
+				name: fn_name.to_string(),
+				span: decl.span,
+			});
 			return;
 		}
 
 		if let Some(prev) = self.env.fn_sigs.get(&decl.name) {
-			self.errors.push(SemaError::with_note(
-				format!("duplicate function `{fn_name}`"),
-				decl.span,
-				prev.span,
-				"first defined here",
-			));
+			self.errors.push(SemaError::DuplicateFunction {
+				name: fn_name.to_string(),
+				span: decl.span,
+				first_defined: prev.span,
+			});
 			return;
 		}
 
@@ -280,10 +265,7 @@ impl Collector<'_> {
 		for param in &decl.params {
 			match param {
 				Param::SelfParam { span } => {
-					self.errors.push(SemaError::new(
-						"`self` parameter is only valid inside `impl` blocks",
-						*span,
-					));
+					self.errors.push(SemaError::SelfOutsideImpl { span: *span });
 					params.push(TypeId::UNKNOWN);
 				}
 				Param::Named { type_ann, .. } => {

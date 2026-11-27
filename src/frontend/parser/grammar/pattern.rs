@@ -1,3 +1,4 @@
+use crate::errors::ParseError;
 use crate::frontend::ast::{EnumPatternPayload, FieldPattern, PatternId, PatternKind, Span};
 use crate::frontend::lexer::Token;
 use crate::frontend::parser::engine::Parser;
@@ -42,7 +43,9 @@ impl Parser<'_, '_> {
 				Ok(self.alloc_pattern(PatternKind::Float(-v), start.merge(tok.span)))
 			}
 			_ => {
-				self.error_here("expected number after `-` in pattern");
+				self.diag.emit(ParseError::InvalidNegativePattern {
+					span: self.span(),
+				});
 				Err(())
 			}
 		}

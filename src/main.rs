@@ -9,7 +9,7 @@ use thiserror::Error;
 
 use rix::backend::codegen::emit_qbe;
 use rix::backend::rix_ir::lower::RixModuleBuilder;
-use rix::diag::{DiagBag, Diagnostic, Severity};
+use rix::errors::{DiagBag, Diagnostic, Severity};
 use rix::frontend::{parse_source, semantic};
 
 #[derive(CliParser)]

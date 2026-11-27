@@ -1,4 +1,4 @@
-use crate::diag::DiagBag;
+use crate::errors::DiagBag;
 use crate::frontend::ast::{AstRepo, BinaryOp, ExprId, ExprKind};
 use crate::frontend::parser::engine::Parser;
 
