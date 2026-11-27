@@ -1,3 +1,11 @@
+// expect: === rix | Slice 2 ===
+// expect: Status: OK
+// expect: Plain: concat works
+// expect: Ident interp: rix
+// expect: Expr interp: 20 + 22 = 42
+// expect: Escapes: "quoted" and $literal
+// expect: rix_main => 0
+
 fn banner(lang: Str, slice: Int, ok: Bool) -> Str {
 	var msg = "=== ${lang} | Slice ${slice} ===";
 	msg += "\nStatus: ${if ok { "OK" } else { "FAIL" }}";

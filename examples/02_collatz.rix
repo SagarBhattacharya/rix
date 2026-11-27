@@ -1,3 +1,5 @@
+// expect: rix_main => 111
+
 fn collatz_steps(start: Int) -> Int {
   var n = start;
   var steps = 0;

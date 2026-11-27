@@ -1,3 +1,5 @@
+// expect: rix_main => 9
+
 fn classify(n: Int) -> Int {
   if n < 0 {
     return -1;

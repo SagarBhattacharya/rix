@@ -1,3 +1,8 @@
+// expect: Player: Sagar
+// expect: Pos: (15, 17)
+// expect: Score: 150
+// expect: rix_main => 182
+
 struct Point {
 	x: Int,
 	y: Int,

@@ -1,43 +1,38 @@
+// expect: Player: Sagar
+// expect: Pos: (15, 17)
+// expect: Score: 150
+// expect: rix_main => 182
+
 struct Point {
 	x: Int,
 	y: Int,
 }
 
-enum Shape {
-	Empty,
-	Circle(Int),
-	Rect { origin: Point, width: Int, height: Int },
+struct Player {
+	name: Str,
+	pos: Point,
+	score: Int,
 }
 
-fn area(s: Shape) -> Int {
-	match s {
-		Shape::Empty => 0,
-		Shape::Circle(r) => 3 * r * r,
-		Shape::Rect { origin: Point { x: 0, y: 0 }, width, height } => width * height,
-		Shape::Rect { width, height, origin: _ } => (width * height) + 1,
-	}
+fn translate(p, dx: Int, dy: Int) {
+	p.x += dx;
+	p.y += dy;
 }
 
 fn main() -> Int {
-	final a = Shape::Empty;
-	final b = Shape::Circle(4);
-	final c = Shape::Rect {
-		origin: Point { x: 0, y: 0 },
-		width: 5,
-		height: 6,
-	};
-	final d = Shape::Rect {
-		origin: Point { x: 2, y: 3 },
-		width: 5,
-		height: 6,
+	final origin = Point { x: 10, y: 20 };
+	final hero = Player {
+		name: "Sagar",
+		pos: origin,
+		score: 100,
 	};
 
-	final total = area(a) + area(b) + area(c) + area(d);
-	print("Empty: ${area(a)}");
-	print("Circle(4): ${area(b)}");
-	print("Origin Rect: ${area(c)}");
-	print("Offset Rect: ${area(d)}");
-	print("Total: $total");
+	translate(hero.pos, 5, -3);
+	hero.score += 50;
 
-	total
+	print("Player: ${hero.name}");
+	print("Pos: (${hero.pos.x}, ${hero.pos.y})");
+	print("Score: ${hero.score}");
+
+	hero.pos.x + hero.pos.y + hero.score
 }

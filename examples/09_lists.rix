@@ -1,3 +1,7 @@
+// expect: popped: 999, len: 5
+// expect: filtered_sum: 100
+// expect: rix_main => 135
+
 struct ScoreEntry {
 	id: Int,
 	points: Int,

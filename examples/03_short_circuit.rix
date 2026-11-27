@@ -1,3 +1,5 @@
+// expect: rix_main => 100
+
 fn is_valid_range(x: Int, lo: Int, hi: Int) -> Bool {
   final above_lo = x >= lo && lo >= 0;
   final out_of_bounds = x > hi || !above_lo;

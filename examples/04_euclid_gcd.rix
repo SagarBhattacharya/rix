@@ -1,3 +1,5 @@
+// expect: rix_main => 6
+
 fn gcd(a: Int, b: Int) -> Int {
   var x = a;
   var y = b;
