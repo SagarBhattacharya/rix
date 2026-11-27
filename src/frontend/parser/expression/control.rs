@@ -1,9 +1,10 @@
+use enumset::enum_set;
 use crate::frontend::ast::{Block, ExprId, ExprKind, MatchArm};
-use crate::frontend::lexer::Token;
+use crate::frontend::lexer::{Token, TokenKind};
 use crate::frontend::parser::engine::Parser;
 use crate::frontend::parser::engine::recovery::TokenSet;
 
-const MATCH_ARM_RECOVERY: TokenSet = TokenSet::new(&[Token::Comma, Token::RBrace]);
+const MATCH_ARM_RECOVERY: TokenSet = enum_set!(TokenKind::Comma | TokenKind::RBrace);
 
 impl Parser<'_, '_> {
 	/// `Block = "{" { Stmt } [ Expr ] "}" ;`

@@ -185,7 +185,7 @@ impl<'src, 'a> Parser<'src, 'a> {
 			if consume_semi && self.eat(Token::Semi) {
 				return;
 			}
-			if stop_set.contains(self.curr()) {
+			if stop_set.contains(self.curr().kind()) {
 				return;
 			}
 			self.bump();

@@ -1,17 +1,18 @@
+use enumset::enum_set;
 use crate::diag::DiagBag;
 use crate::frontend::ast::{AstRepo, Span};
-use crate::frontend::lexer::Token;
+use crate::frontend::lexer::{Token, TokenKind};
 use crate::frontend::parser::engine::Parser;
 use crate::frontend::parser::engine::recovery::{ITEM_RECOVERY, TokenSet};
 
 #[test]
 fn token_set_matches_exact_members() {
-	let set = TokenSet::new(&[Token::Fn, Token::Semi, Token::Eof]);
-	assert!(set.contains(Token::Fn));
-	assert!(set.contains(Token::Semi));
-	assert!(set.contains(Token::Eof));
-	assert!(!set.contains(Token::Var));
-	assert!(!set.contains(Token::Ident));
+	let set = enum_set!(TokenKind::Fn | TokenKind::Semi | TokenKind::Eof);
+	assert!(set.contains(TokenKind::Fn));
+	assert!(set.contains(TokenKind::Semi));
+	assert!(set.contains(TokenKind::Eof));
+	assert!(!set.contains(TokenKind::Var));
+	assert!(!set.contains(TokenKind::Ident));
 }
 
 #[test]
