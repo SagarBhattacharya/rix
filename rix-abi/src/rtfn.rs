@@ -81,6 +81,7 @@ pub enum InternalFn {
 	ListNew,
 	ListGet,
 	ListSet,
+	ItableLookup,
 	Trap,
 }
 
@@ -99,6 +100,7 @@ impl InternalFn {
 		Self::ListNew,
 		Self::ListGet,
 		Self::ListSet,
+		Self::ItableLookup,
 		Self::Trap,
 	];
 
@@ -117,6 +119,7 @@ impl InternalFn {
 			Self::ListNew => "__rix_rt_list_new",
 			Self::ListGet => "__rix_rt_list_get",
 			Self::ListSet => "__rix_rt_list_set",
+			Self::ItableLookup => "__rix_rt_itable_lookup",
 			Self::Trap => "__rix_rt_trap",
 		}
 	}
@@ -124,19 +127,20 @@ impl InternalFn {
 	/// Returns the exact parameter count expected by the runtime C-ABI function.
 	pub const fn arity(self) -> usize {
 		match self {
-			Self::StrNew => 2,      // (ptr: *const u8, len: i64) -> Tagged str
-			Self::Add => 2,         // (lhs: Tagged, rhs: Tagged) -> Tagged
-			Self::StructNew => 2,   // (type_id: i64, field_count: i64) -> Tagged struct
-			Self::FieldGet => 3,    // (obj: Tagged, name_ptr: *const u8, name_len: i64) -> Tagged
-			Self::FieldSet => 4,    // (obj: Tagged, name_ptr: *const u8, name_len: i64, val: Tagged) -> Tagged
-			Self::EnumNew => 3,     // (enum_id: i64, variant_idx: i64, slot_count: i64) -> Tagged enum
-			Self::EnumSlotGet => 2, // (val: Tagged, slot_idx: i64) -> Tagged
-			Self::EnumSlotSet => 3, // (val: Tagged, slot_idx: i64, item: Tagged) -> Tagged
-			Self::EnumTag => 2,     // (val: Tagged, expected_enum_id: i64) -> Tagged int
-			Self::ListNew => 1,     // (initial_cap: i64) -> Tagged list
-			Self::ListGet => 2,     // (list: Tagged, idx: Tagged int) -> Tagged item
-			Self::ListSet => 3,     // (list: Tagged, idx: Tagged int, val: Tagged) -> Tagged val
-			Self::Trap => 0,        // () -> !
+			Self::StrNew => 2,       // (ptr: *const u8, len: i64) -> Tagged str
+			Self::Add => 2,          // (lhs: Tagged, rhs: Tagged) -> Tagged
+			Self::StructNew => 2,    // (type_id: i64, field_count: i64) -> Tagged struct
+			Self::FieldGet => 3,     // (obj: Tagged, name_ptr: *const u8, name_len: i64) -> Tagged
+			Self::FieldSet => 4,     // (obj: Tagged, name_ptr: *const u8, name_len: i64, val: Tagged) -> Tagged
+			Self::EnumNew => 3,      // (enum_id: i64, variant_idx: i64, slot_count: i64) -> Tagged enum
+			Self::EnumSlotGet => 2,  // (val: Tagged, slot_idx: i64) -> Tagged
+			Self::EnumSlotSet => 3,  // (val: Tagged, slot_idx: i64, item: Tagged) -> Tagged
+			Self::EnumTag => 2,      // (val: Tagged, expected_enum_id: i64) -> Tagged int
+			Self::ListNew => 1,      // (initial_cap: i64) -> Tagged list
+			Self::ListGet => 2,      // (list: Tagged, idx: Tagged int) -> Tagged item
+			Self::ListSet => 3,      // (list: Tagged, idx: Tagged int, val: Tagged) -> Tagged val
+			Self::ItableLookup => 3, // (receiver: Tagged, interface_id: i64, slot_idx: i64) -> fn_ptr (usize)
+			Self::Trap => 0,         // () -> !
 		}
 	}
 }

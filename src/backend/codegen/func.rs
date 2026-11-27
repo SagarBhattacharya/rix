@@ -120,6 +120,14 @@ impl<'a> QbeFnEmitter<'a> {
 					Instr::Call(Mangler::free_fn(callee).to_string(), call_args, None),
 				);
 			}
+			RixInstr::CallIndirect { dst, fn_ptr, args } => {
+				let call_args = args.iter().map(|&v| (Type::Long, val_reg(v))).collect();
+				qbb.assign_instr(
+					val_reg(*dst),
+					Type::Long,
+					Instr::Call(val_reg(*fn_ptr).to_string(), call_args, None),
+				);
+			}
 			RixInstr::RuntimeCall { dst, func, args } => {
 				self.emit_runtime_call(qbb, *dst, *func, args);
 			}

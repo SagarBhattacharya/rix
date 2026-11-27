@@ -30,7 +30,7 @@ impl CheckCtx<'_> {
 				let declared_ty = match type_ann {
 					Some(ann) => {
 						let ann_ty = self.resolve_type_ann(ann);
-						if !self.resolved.types.is_assignable(ann_ty, init_ty) {
+						if !self.resolved.is_assignable(ann_ty, init_ty) {
 							self.errors.push(SemaError::new(
 								format!(
 									"mismatched types: expected `{}`, found `{}`",
@@ -171,7 +171,7 @@ impl CheckCtx<'_> {
 				Some(LocalBinding::Mutable { ty, .. }) => {
 					self.record_ident_access(target_id, VarAccess::Mutable);
 					self.resolved.set_type(target_id, ty);
-					if !self.resolved.types.is_assignable(ty, val_ty) {
+					if !self.resolved.is_assignable(ty, val_ty) {
 						self.errors.push(SemaError::new(
 							format!(
 								"cannot assign `{}` to variable `{}` of type `{}`",
@@ -202,7 +202,7 @@ impl CheckCtx<'_> {
 
 			ExprKind::FieldAccess { .. } => {
 				let field_ty = self.check_expr(target_id);
-				if !self.resolved.types.is_assignable(field_ty, val_ty) {
+				if !self.resolved.is_assignable(field_ty, val_ty) {
 					self.errors.push(SemaError::new(
 						format!(
 							"cannot assign `{}` to field of type `{}`",
@@ -217,7 +217,7 @@ impl CheckCtx<'_> {
 			ExprKind::Index { object, index } => {
 				let elem_ty = self.check_index(target.span, *object, *index);
 				self.resolved.set_type(target_id, elem_ty);
-				if !self.resolved.types.is_assignable(elem_ty, val_ty) {
+				if !self.resolved.is_assignable(elem_ty, val_ty) {
 					self.errors.push(SemaError::new(
 						format!(
 							"cannot assign `{}` to list element of type `{}`",

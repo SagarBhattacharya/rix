@@ -1,4 +1,4 @@
-use rix_abi::{InternalFn, IntrinsicMethod, Tagged};
+use rix_abi::{InternalFn, IntrinsicMethod, Mangler, Tagged};
 
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::utils::Binding;
@@ -99,19 +99,17 @@ impl RixProcedureBuilder<'_> {
 							args: lowered_args,
 						});
 					}
-					Callee::Method(method) => {
-						self.emit(RixInstr::RuntimeCall {
-							dst,
-							func: (*method).into(),
-							args: lowered_args,
-						});
-					}
 					Callee::User(callee) => {
 						self.emit(RixInstr::Call {
 							dst,
 							callee: self.ast.resolve(*callee).to_string(),
 							args: lowered_args,
 						});
+					}
+					Callee::Method(_)
+					| Callee::StaticMethod { .. }
+					| Callee::InterfaceMethod { .. } => {
+						unreachable!("method callee cannot appear in direct Call")
 					}
 				}
 				dst
@@ -138,6 +136,42 @@ impl RixProcedureBuilder<'_> {
 						self.emit(RixInstr::Call {
 							dst,
 							callee: self.ast.resolve(*callee).to_string(),
+							args: call_args,
+						});
+					}
+					Callee::StaticMethod {
+						target_type,
+						interface_name,
+						method,
+					} => {
+						let mangled = Mangler::impl_method_id(
+							self.ast.resolve(*target_type),
+							self.ast.resolve(*interface_name),
+							self.ast.resolve(*method),
+						)
+							.to_string();
+						self.emit(RixInstr::Call {
+							dst,
+							callee: mangled,
+							args: call_args,
+						});
+					}
+					Callee::InterfaceMethod {
+						interface_id,
+						slot_idx,
+						..
+					} => {
+						let iface_arg = self.emit_const(Tagged(i64::from(*interface_id)));
+						let slot_arg = self.emit_const(Tagged(i64::from(*slot_idx)));
+						let fn_ptr = self.ids.next_value();
+						self.emit(RixInstr::RuntimeCall {
+							dst: fn_ptr,
+							func: InternalFn::ItableLookup.into(),
+							args: vec![recv_val, iface_arg, slot_arg],
+						});
+						self.emit(RixInstr::CallIndirect {
+							dst,
+							fn_ptr,
 							args: call_args,
 						});
 					}
@@ -253,7 +287,7 @@ impl RixProcedureBuilder<'_> {
 		match &target.kind {
 			ExprKind::Ident(name) => {
 				let Binding::Mutable(slot) = self.scopes.resolve(*name)
-					.expect("lvalue validated by sema") 
+					.expect("lvalue validated by sema")
 				else {
 					unreachable!("immutability validated by sema");
 				};

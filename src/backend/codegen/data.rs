@@ -1,7 +1,7 @@
 use qbe::{DataDef, DataItem, Linkage, Module, Type};
 use rix_abi::Mangler;
 
-use crate::backend::rix_ir::StructLayout;
+use crate::backend::rix_ir::{ItableLayout, StructLayout};
 
 pub(super) fn emit_struct_tables(qbe_mod: &mut Module, structs: &[StructLayout]) {
 	if structs.is_empty() {
@@ -67,6 +67,70 @@ pub(super) fn emit_struct_tables(qbe_mod: &mut Module, structs: &[StructLayout])
 		Mangler::STRUCT_COUNT,
 		Some(8),
 		vec![(Type::Long, DataItem::Const(structs.len() as u64))],
+	));
+}
+
+pub(super) fn emit_itable_tables(qbe_mod: &mut Module, itables: &[ItableLayout]) {
+	if itables.is_empty() {
+		qbe_mod.add_data(DataDef::new(
+			Linkage::public(),
+			Mangler::ITABLE_TABLE,
+			Some(8),
+			vec![(Type::Long, DataItem::Const(0))],
+		));
+		qbe_mod.add_data(DataDef::new(
+			Linkage::public(),
+			Mangler::ITABLE_COUNT,
+			Some(8),
+			vec![(Type::Long, DataItem::Const(0))],
+		));
+		return;
+	}
+
+	let mut desc_items = Vec::with_capacity(itables.len() * 5);
+
+	for it in itables {
+		let methods_sym = Mangler::itable_methods(&it.target_type, &it.interface_name).to_string();
+		let method_items: Vec<(Type, DataItem)> = if it.methods.is_empty() {
+			vec![(Type::Long, DataItem::Const(0))]
+		} else {
+			it.methods
+				.iter()
+				.map(|m| (Type::Long, DataItem::Symbol(Mangler::free_fn(m).to_string(), None)))
+				.collect()
+		};
+
+		qbe_mod.add_data(DataDef::new(
+			Linkage::private(),
+			&methods_sym,
+			Some(8),
+			method_items,
+		));
+
+		desc_items.push((Type::Long, DataItem::Const(u64::from(it.heap_kind))));
+		desc_items.push((Type::Long, DataItem::Const(u64::from(it.concrete_type_id))));
+		desc_items.push((Type::Long, DataItem::Const(u64::from(it.interface_id))));
+		desc_items.push((Type::Long, DataItem::Const(it.methods.len() as u64)));
+		desc_items.push((Type::Long, DataItem::Symbol(methods_sym, None)));
+	}
+
+	qbe_mod.add_data(DataDef::new(
+		Linkage::private(),
+		Mangler::ITABLE_DESCS,
+		Some(8),
+		desc_items,
+	));
+	qbe_mod.add_data(DataDef::new(
+		Linkage::public(),
+		Mangler::ITABLE_TABLE,
+		Some(8),
+		vec![(Type::Long, DataItem::Symbol(Mangler::ITABLE_DESCS.into(), None))],
+	));
+	qbe_mod.add_data(DataDef::new(
+		Linkage::public(),
+		Mangler::ITABLE_COUNT,
+		Some(8),
+		vec![(Type::Long, DataItem::Const(itables.len() as u64))],
 	));
 }
 

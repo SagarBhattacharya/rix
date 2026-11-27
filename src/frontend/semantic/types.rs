@@ -27,6 +27,7 @@ pub enum TypeKind {
 	List(TypeId),
 	Struct(u32),
 	Enum(u16),
+	Interface(u32),
 }
 
 /// Compilation-local type arena deduplicating structural types into `Copy` [`TypeId`] handles.
@@ -35,6 +36,7 @@ pub struct TypePool {
 	types: IndexSet<TypeKind>,
 	struct_names: Vec<Option<Symbol>>,
 	enum_names: Vec<Option<Symbol>>,
+	interface_names: Vec<Option<Symbol>>,
 }
 
 impl TypePool {
@@ -58,6 +60,7 @@ impl TypePool {
 			types,
 			struct_names: Vec::new(),
 			enum_names: Vec::new(),
+			interface_names: Vec::new(),
 		}
 	}
 
@@ -94,6 +97,16 @@ impl TypePool {
 		self.intern(TypeKind::Enum(enum_id))
 	}
 
+	/// Interns nominal interface `interface_id` and records its interned [`Symbol`] for diagnostics.
+	pub fn intern_interface(&mut self, interface_id: u32, name: Symbol) -> TypeId {
+		let idx = interface_id as usize;
+		if idx >= self.interface_names.len() {
+			self.interface_names.resize(idx + 1, None);
+		}
+		self.interface_names[idx] = Some(name);
+		self.intern(TypeKind::Interface(interface_id))
+	}
+
 	/// Returns the structural [`TypeKind`] backing `id`.
 	#[inline]
 	pub fn kind(&self, id: TypeId) -> TypeKind {
@@ -103,7 +116,7 @@ impl TypePool {
 			.expect("invalid TypeId")
 	}
 
-	/// Checks whether an expression of type `actual` can be assigned to `expected`.
+	/// Checks structural equality/variance (interface conformance is checked via `ResolvedModule`).
 	pub fn is_assignable(&self, expected: TypeId, actual: TypeId) -> bool {
 		if expected == actual || expected == TypeId::UNKNOWN || actual == TypeId::UNKNOWN {
 			return true;
@@ -136,6 +149,12 @@ impl TypePool {
 				.and_then(|&sym| sym)
 				.map(|sym| ast.resolve(sym).to_string())
 				.unwrap_or_else(|| format!("Enum#{idx}")),
+			TypeKind::Interface(idx) => self
+				.interface_names
+				.get(idx as usize)
+				.and_then(|&sym| sym)
+				.map(|sym| ast.resolve(sym).to_string())
+				.unwrap_or_else(|| format!("Interface#{idx}")),
 		}
 	}
 }

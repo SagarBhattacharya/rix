@@ -54,7 +54,7 @@ impl CheckCtx<'_> {
 				}
 				for (&expr_id, &expected) in exprs.iter().zip(expected_tys) {
 					let actual = self.check_expr(expr_id);
-					if !self.resolved.types.is_assignable(expected, actual) {
+					if !self.resolved.is_assignable(expected, actual) {
 						self.errors.push(SemaError::new(
 							format!(
 								"mismatched variant payload: expected `{}`, found `{}`",
@@ -129,7 +129,7 @@ impl CheckCtx<'_> {
 				));
 				continue;
 			}
-			if !self.resolved.types.is_assignable(expected_ty, val_ty) {
+			if !self.resolved.is_assignable(expected_ty, val_ty) {
 				self.errors.push(SemaError::new(
 					format!(
 						"mismatched type for field `{field_str}`: expected `{}`, found `{}`",
@@ -481,7 +481,13 @@ impl CheckCtx<'_> {
 				true
 			}
 
-			TypeKind::Int | TypeKind::Float | TypeKind::Str | TypeKind::Unit | TypeKind::List(_) | TypeKind::Struct(_) => {
+			TypeKind::Int
+			| TypeKind::Float
+			| TypeKind::Str
+			| TypeKind::Unit
+			| TypeKind::List(_)
+			| TypeKind::Struct(_)
+			| TypeKind::Interface(_) => {
 				self.errors.push(SemaError::new(
 					"non-exhaustive patterns: wildcard `_` arm required",
 					match_span,

@@ -24,7 +24,21 @@ impl Mangler {
 		FreeFnSym(name)
 	}
 
-	/// Mangled symbol for a method implemented on `target_type` for `interface_name`.
+	/// Unprefixed IR identifier for an interface method (`Circle__Shape__area`).
+	#[inline]
+	pub const fn impl_method_id<'a>(
+		target_type: &'a str,
+		interface_name: &'a str,
+		method: &'a str,
+	) -> ImplMethodId<'a> {
+		ImplMethodId {
+			target_type,
+			interface_name,
+			method,
+		}
+	}
+
+	/// Mangled linker symbol for a method implemented on `target_type` for `interface_name`.
 	#[inline]
 	pub const fn impl_method<'a>(
 		target_type: &'a str,
@@ -89,6 +103,22 @@ impl Display for FreeFnSym<'_> {
 		} else {
 			write!(f, "rix_fn_{}", self.0)
 		}
+	}
+}
+
+pub struct ImplMethodId<'a> {
+	target_type: &'a str,
+	interface_name: &'a str,
+	method: &'a str,
+}
+
+impl Display for ImplMethodId<'_> {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		write!(
+			f,
+			"{}__{}__{}",
+			self.target_type, self.interface_name, self.method
+		)
 	}
 }
 

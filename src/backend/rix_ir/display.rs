@@ -100,6 +100,11 @@ impl Display for RixInstr {
 				write!(f, "{dst} = enum_slot_get {val}[{slot_idx}]"),
 			Self::EnumTag { dst, val, enum_id, } => 
 				write!(f, "{dst} = enum_tag {val} as #{enum_id}"),
+			Self::CallIndirect { dst, fn_ptr, args } => {
+				write!(f, "{dst} = call_indirect {fn_ptr}(")?;
+				fmt_args(f, args)?;
+				f.write_str(")")
+			}
 		}
 	}
 }
@@ -150,6 +155,23 @@ impl Display for RixModule {
 		}
 
 		if !self.structs.is_empty() {
+			writeln!(f)?;
+		}
+
+		for it in &self.itables {
+			writeln!(
+				f,
+				"itable @{} for @{} (kind={}, type=#{}, iface=#{}) [ {} ]",
+				it.interface_name,
+				it.target_type,
+				it.heap_kind,
+				it.concrete_type_id,
+				it.interface_id,
+				it.methods.join(", ")
+			)?;
+		}
+
+		if !self.itables.is_empty() {
 			writeln!(f)?;
 		}
 

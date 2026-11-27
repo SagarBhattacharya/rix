@@ -27,8 +27,20 @@ pub struct StructLayout {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItableLayout {
+	pub target_type: String,
+	pub interface_name: String,
+	pub heap_kind: u8,
+	pub concrete_type_id: u32,
+	pub interface_id: u32,
+	/// Unprefixed IR procedure names ordered by interface method declaration.
+	pub methods: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RixModule {
 	pub structs: Vec<StructLayout>,
+	pub itables: Vec<ItableLayout>,
 	pub functions: Vec<RixProcedure>,
 	pub string_literals: IndexSet<String>,
 }
@@ -75,6 +87,11 @@ pub enum RixInstr {
 	RuntimeCall {
 		dst: ValueId,
 		func: RuntimeSymbol,
+		args: Vec<ValueId>,
+	},
+	CallIndirect {
+		dst: ValueId,
+		fn_ptr: ValueId,
 		args: Vec<ValueId>,
 	},
 	StructNew {

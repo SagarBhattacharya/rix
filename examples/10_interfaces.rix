@@ -1,0 +1,69 @@
+// expect: 20
+// expect: Rect: 20
+// expect: Square: 36
+// expect: TokenShape: 1
+
+interface Shape {
+	fn area(self) -> Int;
+	fn label(self) -> Str;
+}
+
+struct Rect {
+	w: Int,
+	h: Int,
+}
+
+struct Square {
+	side: Int,
+}
+
+enum TokenShape {
+	Empty,
+	UnitBox,
+}
+
+impl Shape for Rect {
+	fn area(self) -> Int {
+		self.w * self.h
+	}
+	fn label(self) -> Str {
+		"Rect"
+	}
+}
+
+impl Shape for Square {
+	fn area(self) -> Int {
+		self.side * self.side
+	}
+	fn label(self) -> Str {
+		"Square"
+	}
+}
+
+impl Shape for TokenShape {
+	fn area(self) -> Int {
+		match self {
+			TokenShape::Empty => 0,
+			TokenShape::UnitBox => 1,
+		}
+	}
+	fn label(self) -> Str {
+		"TokenShape"
+	}
+}
+
+fn describe(s: Shape) {
+	print("${s.label()}: ${s.area()}");
+}
+
+fn main() {
+	final r = Rect { w: 4, h: 5 };
+	// Static dispatch on concrete type
+	print(r.area());
+
+	// Dynamic dispatch via interface-typed parameter and heterogeneous List[Shape]
+	final shapes: List[Shape] = [r, Square { side: 6 }, TokenShape::UnitBox];
+	for item in shapes {
+		describe(item);
+	}
+}

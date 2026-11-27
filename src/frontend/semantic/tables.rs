@@ -1,10 +1,10 @@
 use indexmap::IndexMap;
 use rix_abi::{BuiltinFn, IntrinsicMethod};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::backend::rix_ir::StructLayout;
 use crate::frontend::ast::{AstRepo, ExprId, Span, StmtId, Symbol};
-use crate::frontend::semantic::types::{TypeId, TypePool};
+use crate::frontend::semantic::types::{TypeId, TypeKind, TypePool};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SemaError {
@@ -47,6 +47,18 @@ pub enum Callee {
 	User(Symbol),
 	Builtin(BuiltinFn),
 	Method(IntrinsicMethod),
+	/// Statically resolved `impl Interface for ConcreteType` method call.
+	StaticMethod {
+		target_type: Symbol,
+		interface_name: Symbol,
+		method: Symbol,
+	},
+	/// Dynamically dispatched call on an interface-typed receiver.
+	InterfaceMethod {
+		interface_id: u32,
+		slot_idx: u32,
+		method: Symbol,
+	},
 }
 
 #[derive(Debug, Clone)]
@@ -80,6 +92,35 @@ pub struct EnumInfo {
 }
 
 #[derive(Debug, Clone)]
+pub struct InterfaceMethodInfo {
+	pub slot_idx: u32,
+	pub has_self: bool,
+	/// Explicit parameters (excluding `self`).
+	pub params: Vec<TypeId>,
+	pub ret_type: TypeId,
+	pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct InterfaceInfo {
+	pub interface_id: u32,
+	/// Preserves declaration order so `slot_idx` matches vtable layout.
+	pub methods: IndexMap<Symbol, InterfaceMethodInfo>,
+	pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImplInfo {
+	pub interface_name: Symbol,
+	pub interface_id: u32,
+	pub target_type: Symbol,
+	pub target_ty: TypeId,
+	/// Method signatures implemented in this block (`params` exclude `self`).
+	pub methods: HashMap<Symbol, FnSigInfo>,
+	pub span: Span,
+}
+
+#[derive(Debug, Clone)]
 pub struct FnSigInfo {
 	pub params: Vec<TypeId>,
 	pub ret_type: TypeId,
@@ -92,6 +133,10 @@ pub struct ResolvedModule {
 	pub struct_layouts: Vec<StructLayout>,
 	pub struct_defs: HashMap<Symbol, StructInfo>,
 	pub enum_defs: HashMap<Symbol, EnumInfo>,
+	pub interface_defs: HashMap<Symbol, InterfaceInfo>,
+	pub impl_blocks: Vec<ImplInfo>,
+	/// Set of `(concrete_TypeId, interface_id)` pairs verified by `collect`.
+	pub implemented_interfaces: HashSet<(TypeId, u32)>,
 	pub fn_sigs: HashMap<Symbol, FnSigInfo>,
 
 	/// Indexed by `ExprId::index()`.
@@ -116,12 +161,29 @@ impl ResolvedModule {
 			struct_layouts: Vec::new(),
 			struct_defs: HashMap::new(),
 			enum_defs: HashMap::new(),
+			interface_defs: HashMap::new(),
+			impl_blocks: Vec::new(),
+			implemented_interfaces: HashSet::new(),
 			fn_sigs: HashMap::new(),
 			expr_types: vec![TypeId::UNKNOWN; exprs],
 			ident_access: vec![None; exprs],
 			decl_access: vec![None; stmts],
 			call_targets: vec![None; exprs],
 			exhaustive_matches: vec![false; exprs],
+		}
+	}
+
+	/// Checks whether `actual` can be assigned to `expected`, including `ConcreteType -> Interface`.
+	pub fn is_assignable(&self, expected: TypeId, actual: TypeId) -> bool {
+		if self.types.is_assignable(expected, actual) {
+			return true;
+		}
+		match (self.types.kind(expected), self.types.kind(actual)) {
+			(TypeKind::Interface(iface_id), _) => {
+				self.implemented_interfaces.contains(&(actual, iface_id))
+			}
+			(TypeKind::List(e), TypeKind::List(a)) => self.is_assignable(e, a),
+			_ => false,
 		}
 	}
 

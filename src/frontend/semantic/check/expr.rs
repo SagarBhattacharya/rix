@@ -3,7 +3,7 @@ use rix_abi::{BuiltinFn, IntrinsicMethod};
 
 use crate::frontend::ast::{BinaryOp, ExprId, ExprKind, Span, Symbol, UnaryOp};
 use crate::frontend::semantic::check::{CheckCtx, LocalBinding};
-use crate::frontend::semantic::tables::{Callee, SemaError, VarAccess};
+use crate::frontend::semantic::tables::{Callee, ImplInfo, SemaError, VarAccess};
 use crate::frontend::semantic::types::{TypeId, TypeKind};
 
 impl CheckCtx<'_> {
@@ -202,7 +202,8 @@ impl CheckCtx<'_> {
 			let ty = self.check_expr(item_id);
 			elem_ty = Some(match elem_ty {
 				None | Some(TypeId::UNKNOWN) => ty,
-				Some(prev) if self.resolved.types.is_assignable(prev, ty) => prev,
+				Some(prev) if self.resolved.is_assignable(prev, ty) => prev,
+				Some(prev) if self.resolved.is_assignable(ty, prev) => ty,
 				Some(_) => TypeId::UNKNOWN,
 			});
 		}
@@ -245,6 +246,7 @@ impl CheckCtx<'_> {
 		let arg_types: Vec<TypeId> = args.iter().map(|&arg| self.check_expr(arg)).collect();
 		let method_name = self.sym_name(method);
 
+		// 1. Intrinsic `List` methods (or gradual `Unknown` receivers calling `len`/`push`/`pop`).
 		let elem_ty = match self.resolved.types.kind(recv_ty) {
 			TypeKind::List(inner) => Some(inner),
 			TypeKind::Unknown if matches!(method_name, "len" | "push" | "pop") => Some(TypeId::UNKNOWN),
@@ -265,7 +267,6 @@ impl CheckCtx<'_> {
 				}
 			};
 
-			// `intrinsic.arity()` includes the implicit `self` receiver.
 			let expected_args = intrinsic.arity() - 1;
 			if args.len() != expected_args {
 				self.errors.push(SemaError::new(
@@ -275,7 +276,7 @@ impl CheckCtx<'_> {
 					),
 					call_span,
 				));
-			} else if method_name == "push" && !self.resolved.types.is_assignable(elem_ty, arg_types[0]) {
+			} else if method_name == "push" && !self.resolved.is_assignable(elem_ty, arg_types[0]) {
 				self.errors.push(SemaError::new(
 					format!(
 						"mismatched argument for `List.push`: expected `{}`, found `{}`",
@@ -290,14 +291,132 @@ impl CheckCtx<'_> {
 			return ret_ty;
 		}
 
+		// 2. Dynamic dispatch on an interface-typed receiver (`s: Shape`).
+		if let TypeKind::Interface(iface_id) = self.resolved.types.kind(recv_ty) {
+			let Some((iface_name, iface_info)) = self
+				.resolved
+				.interface_defs
+				.iter()
+				.find(|(_, info)| info.interface_id == iface_id)
+				.map(|(&sym, info)| (sym, info.clone()))
+			else {
+				return TypeId::UNKNOWN;
+			};
+
+			let iface_str = self.sym_name(iface_name);
+			let Some(m_info) = iface_info.methods.get(&method) else {
+				self.errors.push(SemaError::new(
+					format!("no method `{method_name}` found on interface `{iface_str}`"),
+					call_span,
+				));
+				return TypeId::UNKNOWN;
+			};
+
+			self.verify_call_args(call_span, method_name, &m_info.params, m_info.span, args, &arg_types);
+			self.resolved.call_targets[call_id.index()] = Some(Callee::InterfaceMethod {
+				interface_id: iface_id,
+				slot_idx: m_info.slot_idx,
+				method,
+			});
+			return m_info.ret_type;
+		}
+
+		// 3. Static dispatch on a concrete `Struct` or `Enum` implementing an interface.
+		if matches!(
+			self.resolved.types.kind(recv_ty),
+			TypeKind::Struct(_) | TypeKind::Enum(_)
+		) {
+			let matches: Vec<ImplInfo> = self
+				.resolved
+				.impl_blocks
+				.iter()
+				.filter(|imp| imp.target_ty == recv_ty && imp.methods.contains_key(&method))
+				.cloned()
+				.collect();
+
+			match matches.as_slice() {
+				[] => {
+					self.errors.push(SemaError::new(
+						format!(
+							"no method `{method_name}` found for type `{}`",
+							self.ty_name(recv_ty)
+						),
+						call_span,
+					));
+					return TypeId::UNKNOWN;
+				}
+				[imp] => {
+					let sig = &imp.methods[&method];
+					self.verify_call_args(call_span, method_name, &sig.params, sig.span, args, &arg_types);
+					self.resolved.call_targets[call_id.index()] = Some(Callee::StaticMethod {
+						target_type: imp.target_type,
+						interface_name: imp.interface_name,
+						method,
+					});
+					return sig.ret_type;
+				}
+				many => {
+					let ifaces: Vec<&str> = many
+						.iter()
+						.map(|imp| self.sym_name(imp.interface_name))
+						.collect();
+					self.errors.push(SemaError::new(
+						format!(
+							"ambiguous method `{method_name}` on `{}`: implemented by {}",
+							self.ty_name(recv_ty),
+							ifaces.join(", ")
+						),
+						call_span,
+					));
+					return TypeId::UNKNOWN;
+				}
+			}
+		}
+
 		self.errors.push(SemaError::new(
 			format!(
-				"method calls on `{}` are not yet supported (planned in Slice 6)",
+				"cannot call method `{method_name}` on value of type `{}`",
 				self.ty_name(recv_ty)
 			),
 			call_span,
 		));
 		TypeId::UNKNOWN
+	}
+
+	fn verify_call_args(
+		&mut self,
+		call_span: Span,
+		callee_name: &str,
+		expected_params: &[TypeId],
+		def_span: Span,
+		args: &[ExprId],
+		arg_types: &[TypeId],
+	) {
+		if args.len() != expected_params.len() {
+			self.errors.push(SemaError::with_note(
+				format!(
+					"`{callee_name}` expects {} argument(s), found {}",
+					expected_params.len(),
+					args.len()
+				),
+				call_span,
+				def_span,
+				"defined here",
+			));
+		}
+
+		for ((&arg_id, &actual), &expected) in args.iter().zip(arg_types).zip(expected_params) {
+			if !self.resolved.is_assignable(expected, actual) {
+				self.errors.push(SemaError::new(
+					format!(
+						"mismatched argument type: expected `{}`, found `{}`",
+						self.ty_name(expected),
+						self.ty_name(actual)
+					),
+					self.ast[arg_id].span,
+				));
+			}
+		}
 	}
 
 	fn check_call(&mut self, call_id: ExprId, callee_id: ExprId, args: &[ExprId]) -> TypeId {
@@ -342,31 +461,7 @@ impl CheckCtx<'_> {
 			return TypeId::UNKNOWN;
 		};
 
-		if args.len() != sig.params.len() {
-			self.errors.push(SemaError::with_note(
-				format!(
-					"function `{fn_name}` expects {} argument(s), found {}",
-					sig.params.len(),
-					args.len()
-				),
-				call_span,
-				sig.span,
-				"defined here",
-			));
-		}
-
-		for ((&arg_id, &actual), &expected) in args.iter().zip(&arg_types).zip(&sig.params) {
-			if !self.resolved.types.is_assignable(expected, actual) {
-				self.errors.push(SemaError::new(
-					format!(
-						"mismatched argument type: expected `{}`, found `{}`",
-						self.ty_name(expected),
-						self.ty_name(actual)
-					),
-					self.ast[arg_id].span,
-				));
-			}
-		}
+		self.verify_call_args(call_span, fn_name, &sig.params, sig.span, args, &arg_types);
 
 		self.resolved.call_targets[call_id.index()] = Some(Callee::User(fn_sym));
 		sig.ret_type
@@ -408,7 +503,7 @@ impl CheckCtx<'_> {
 				));
 				continue;
 			}
-			if !self.resolved.types.is_assignable(expected_ty, val_ty) {
+			if !self.resolved.is_assignable(expected_ty, val_ty) {
 				self.errors.push(SemaError::new(
 					format!(
 						"mismatched type for field `{field_name}`: expected `{}`, found `{}`",

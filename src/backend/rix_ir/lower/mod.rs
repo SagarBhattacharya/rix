@@ -1,9 +1,11 @@
 use indexmap::IndexSet;
+use rix_abi::{HeapKind, Mangler};
 
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
-use crate::backend::rix_ir::{RixModule, RixTerm};
-use crate::frontend::ast::{AstRepo, ItemKind, Param, Program};
-use crate::frontend::semantic::tables::ResolvedModule;
+use crate::backend::rix_ir::{ItableLayout, RixModule, RixProcedure, RixTerm};
+use crate::frontend::ast::{AstRepo, FnDecl, ItemKind, Param, Program, Symbol};
+use crate::frontend::semantic::tables::{ImplInfo, ResolvedModule};
+use crate::frontend::semantic::types::TypeKind;
 
 mod proc;
 mod expr;
@@ -21,6 +23,7 @@ impl RixModuleBuilder {
 		Self {
 			module: RixModule {
 				structs: Vec::new(),
+				itables: Vec::new(),
 				functions: Vec::new(),
 				string_literals: IndexSet::new(),
 			},
@@ -34,40 +37,113 @@ impl RixModuleBuilder {
 		program: &Program,
 	) -> RixModule {
 		self.module.structs = resolved.struct_layouts.clone();
+		self.module.itables = build_itables(ast, resolved);
+
+		let self_sym = ast.lookup("self");
 
 		for &item_id in &program.items {
-			let ItemKind::Fn(decl) = &ast[item_id].kind else {
-				continue;
-			};
+			match &ast[item_id].kind {
+				ItemKind::Fn(decl) => {
+					let proc = self.lower_fn(
+						ast,
+						resolved,
+						decl,
+						ast.resolve(decl.name).to_string(),
+						None,
+					);
+					self.module.functions.push(proc);
+				}
+				ItemKind::Impl(impl_decl) => {
+					let target_str = ast.resolve(impl_decl.target_type);
+					let iface_str = ast.resolve(impl_decl.interface_name);
 
-			let proc = {
-				let mut builder = RixProcedureBuilder::new(
-					ast,
-					resolved,
-					&mut self.module,
-					ast.resolve(decl.name).to_string(),
-				);
-
-				let entry = builder.new_block("entry");
-				builder.switch_to(entry);
-
-				for param in &decl.params {
-					if let Param::Named { name, .. } = param {
-						builder.add_param(*name);
+					for method in &impl_decl.methods {
+						let method_str = ast.resolve(method.name);
+						let mangled_name =
+							Mangler::impl_method_id(target_str, iface_str, method_str).to_string();
+						let proc = self.lower_fn(ast, resolved, method, mangled_name, self_sym);
+						self.module.functions.push(proc);
 					}
 				}
-
-				if let Some(tail) = builder.lower_block(&decl.body) {
-					builder.seal_block(RixTerm::Return(tail));
-				}
-
-				builder.finish()
-			};
-			self.module.functions.push(proc);
+				_ => {}
+			}
 		}
 
 		self.module
 	}
+
+	fn lower_fn(
+		&mut self,
+		ast: &AstRepo,
+		resolved: &ResolvedModule,
+		decl: &FnDecl,
+		proc_name: String,
+		self_sym: Option<Symbol>,
+	) -> RixProcedure {
+		let mut builder = RixProcedureBuilder::new(ast, resolved, &mut self.module, proc_name);
+
+		let entry = builder.new_block("entry");
+		builder.switch_to(entry);
+
+		for param in &decl.params {
+			match param {
+				Param::SelfParam { .. } => {
+					let sym = self_sym.expect("`self` symbol must be interned when lowering impl method");
+					builder.add_param(sym);
+				}
+				Param::Named { name, .. } => {
+					builder.add_param(*name);
+				}
+			}
+		}
+
+		if let Some(tail) = builder.lower_block(&decl.body) {
+			builder.seal_block(RixTerm::Return(tail));
+		}
+
+		builder.finish()
+	}
+}
+
+fn build_itables(ast: &AstRepo, resolved: &ResolvedModule) -> Vec<ItableLayout> {
+	resolved
+		.impl_blocks
+		.iter()
+		.filter_map(|imp| lower_itable(ast, resolved, imp))
+		.collect()
+}
+
+fn lower_itable(
+	ast: &AstRepo,
+	resolved: &ResolvedModule,
+	imp: &ImplInfo,
+) -> Option<ItableLayout> {
+	let iface_info = resolved.interface_defs.get(&imp.interface_name)?;
+	let (heap_kind, concrete_type_id) = match resolved.types.kind(imp.target_ty) {
+		TypeKind::Struct(id) => (HeapKind::Struct as u8, id),
+		TypeKind::Enum(id) => (HeapKind::Enum as u8, u32::from(id)),
+		_ => return None,
+	};
+
+	let target_str = ast.resolve(imp.target_type);
+	let iface_str = ast.resolve(imp.interface_name);
+
+	// Order method symbols strictly by `iface_info.methods` slot index so
+	// runtime `itable.methods[slot_idx]` always matches the interface declaration.
+	let mut methods = Vec::with_capacity(iface_info.methods.len());
+	for &method_sym in iface_info.methods.keys() {
+		let method_str = ast.resolve(method_sym);
+		methods.push(Mangler::impl_method_id(target_str, iface_str, method_str).to_string());
+	}
+
+	Some(ItableLayout {
+		target_type: target_str.to_string(),
+		interface_name: iface_str.to_string(),
+		heap_kind,
+		concrete_type_id,
+		interface_id: iface_info.interface_id,
+		methods,
+	})
 }
 
 impl Default for RixModuleBuilder {
