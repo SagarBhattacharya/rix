@@ -17,7 +17,7 @@ fn lex_spanned(src: &str) -> Vec<(Result<Token, ()>, &str, Range<usize>)> {
 fn lexes_keywords_and_identifier_boundaries() {
 	let src = r"
 		var final fn struct enum
-		trait impl self move
+		interface impl self move
 		if else while for in
 		break continue return
 		match true false _
@@ -30,7 +30,7 @@ fn lexes_keywords_and_identifier_boundaries() {
 			Ok(Token::Fn),
 			Ok(Token::Struct),
 			Ok(Token::Enum),
-			Ok(Token::Trait),
+			Ok(Token::Interface),
 			Ok(Token::Impl),
 			Ok(Token::SelfLower),
 			Ok(Token::Move),

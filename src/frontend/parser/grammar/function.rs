@@ -23,7 +23,7 @@ impl<'src> Parser<'src, '_> {
 
 	/// `FnSig = "fn" IDENT "(" [ ParamList ] ")" [ "->" Type ] [ ";" ] ;`
 	pub(crate) fn parse_fn_sig(&mut self) -> Result<FnSig, ()> {
-		let start = self.expect(Token::Fn, "expected `fn` in trait")?.span;
+		let start = self.expect(Token::Fn, "expected `fn` in interface")?.span;
 		let (name, _) = self.expect_ident("expected method name")?;
 		let (params, close_rparen) = self.parse_param_list("expected `(` after method name")?;
 		let ret_type = self.parse_optional_ret_type()?;

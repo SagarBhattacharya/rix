@@ -3,10 +3,12 @@
 mod tag;
 mod heap;
 mod rtfn;
+mod mangle;
 
 pub use tag::*;
 pub use heap::*;
 pub use rtfn::*;
+pub use mangle::*;
 
 #[cfg(test)]
 mod tests {

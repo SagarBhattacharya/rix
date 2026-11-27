@@ -107,10 +107,10 @@ fn parses_nested_patterns_with_negative_literals_and_field_punning() {
 }
 
 #[test]
-fn recovers_across_trait_methods_impl_bodies_and_items() {
+fn recovers_across_interface_methods_impl_bodies_and_items() {
 	let (ast, prog, errors) = parse_program_err(
 		r"
-			trait Service {
+			interface Service {
 				fn broken_sig(self, x: );
 				fn valid_sig(self) -> Int;
 			}
@@ -130,8 +130,8 @@ fn recovers_across_trait_methods_impl_bodies_and_items() {
 	assert_eq!(errors.len(), 2);
 	assert_eq!(prog.items.len(), 3);
 
-	let ItemKind::Trait(t) = &ast[prog.items[0]].kind else {
-		panic!("expected trait");
+	let ItemKind::Interface(t) = &ast[prog.items[0]].kind else {
+		panic!("expected interface");
 	};
 	assert_eq!(t.methods.len(), 1);
 	assert_eq!(ast.resolve(t.methods[0].name), "valid_sig");

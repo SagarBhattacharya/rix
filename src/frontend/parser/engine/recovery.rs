@@ -28,7 +28,7 @@ const fn token_bit(tok: Token) -> u64 {
 		Token::Fn => 2,
 		Token::Struct => 3,
 		Token::Enum => 4,
-		Token::Trait => 5,
+		Token::Interface => 5,
 		Token::Impl => 6,
 		Token::SelfLower => 7,
 		Token::Move => 8,
@@ -95,7 +95,7 @@ pub(crate) const STMT_RECOVERY: TokenSet = TokenSet::new(&[
 	Token::Fn,
 	Token::Struct,
 	Token::Enum,
-	Token::Trait,
+	Token::Interface,
 	Token::Impl,
 	Token::While,
 	Token::For,
@@ -106,7 +106,7 @@ pub(crate) const ITEM_RECOVERY: TokenSet = TokenSet::new(&[
 	Token::Fn,
 	Token::Struct,
 	Token::Enum,
-	Token::Trait,
+	Token::Interface,
 	Token::Impl,
 ]);
 

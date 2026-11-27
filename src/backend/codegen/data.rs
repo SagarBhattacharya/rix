@@ -1,0 +1,84 @@
+use qbe::{DataDef, DataItem, Linkage, Module, Type};
+use rix_abi::Mangler;
+
+use crate::backend::rix_ir::StructLayout;
+
+pub(super) fn emit_struct_tables(qbe_mod: &mut Module, structs: &[StructLayout]) {
+	if structs.is_empty() {
+		qbe_mod.add_data(DataDef::new(
+			Linkage::public(),
+			Mangler::STRUCT_TABLE,
+			Some(8),
+			vec![(Type::Long, DataItem::Const(0))],
+		));
+		qbe_mod.add_data(DataDef::new(
+			Linkage::public(),
+			Mangler::STRUCT_COUNT,
+			Some(8),
+			vec![(Type::Long, DataItem::Const(0))],
+		));
+		return;
+	}
+
+	let mut desc_items = Vec::with_capacity(structs.len() * 2);
+
+	for (type_id, layout) in structs.iter().enumerate() {
+		let mut field_desc_items = Vec::with_capacity(layout.fields.len() * 2);
+
+		for (field_idx, field_name) in layout.fields.iter().enumerate() {
+			let sym = Mangler::struct_field_name(type_id, field_idx).to_string();
+			qbe_mod.add_data(emit_bytes_data(&sym, field_name.as_bytes()));
+
+			field_desc_items.push((Type::Long, DataItem::Symbol(sym, None)));
+			field_desc_items.push((Type::Long, DataItem::Const(field_name.len() as u64)));
+		}
+
+		let fields_sym = Mangler::struct_fields_table(type_id).to_string();
+		let fields_data = if field_desc_items.is_empty() {
+			vec![(Type::Long, DataItem::Const(0))]
+		} else {
+			field_desc_items
+		};
+		qbe_mod.add_data(DataDef::new(
+			Linkage::private(),
+			&fields_sym,
+			Some(8),
+			fields_data,
+		));
+
+		desc_items.push((Type::Long, DataItem::Const(layout.fields.len() as u64)));
+		desc_items.push((Type::Long, DataItem::Symbol(fields_sym, None)));
+	}
+
+	qbe_mod.add_data(DataDef::new(
+		Linkage::private(),
+		Mangler::STRUCT_DESCS,
+		Some(8),
+		desc_items,
+	));
+	qbe_mod.add_data(DataDef::new(
+		Linkage::public(),
+		Mangler::STRUCT_TABLE,
+		Some(8),
+		vec![(Type::Long, DataItem::Symbol(Mangler::STRUCT_DESCS.into(), None))],
+	));
+	qbe_mod.add_data(DataDef::new(
+		Linkage::public(),
+		Mangler::STRUCT_COUNT,
+		Some(8),
+		vec![(Type::Long, DataItem::Const(structs.len() as u64))],
+	));
+}
+
+pub(super) fn emit_string_data(idx: usize, lit: &str) -> DataDef {
+	emit_bytes_data(&Mangler::string_lit(idx).to_string(), lit.as_bytes())
+}
+
+pub(super) fn emit_bytes_data(symbol: &str, bytes: &[u8]) -> DataDef {
+	let mut items: Vec<(Type, DataItem)> = bytes
+		.iter()
+		.map(|&b| (Type::Byte, DataItem::Const(u64::from(b))))
+		.collect();
+	items.push((Type::Byte, DataItem::Const(0)));
+	DataDef::new(Linkage::private(), symbol, None, items)
+}

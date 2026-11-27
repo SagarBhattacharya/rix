@@ -14,7 +14,7 @@ pub enum Token {
 	#[token("fn")] Fn,
 	#[token("struct")] Struct,
 	#[token("enum")] Enum,
-	#[token("trait")] Trait,
+	#[token("interface")] Interface,
 	#[token("impl")] Impl,
 	#[token("self")] SelfLower,
 	#[token("move")] Move,

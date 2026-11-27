@@ -89,9 +89,9 @@ pub fn collect_top_level(
 			ItemKind::Error => {
 				// Parse error already reported by frontend.
 			}
-			ItemKind::Trait(_) | ItemKind::Impl(_) => {
+			ItemKind::Interface(_) | ItemKind::Impl(_) => {
 				errors.push(SemaError::new(
-					"traits and impl blocks are not yet supported in semantic analysis",
+					"interfaces and impl blocks are not yet supported in semantic analysis",
 					item.span,
 				));
 			}

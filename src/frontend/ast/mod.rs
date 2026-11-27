@@ -29,7 +29,7 @@ pub enum ItemKind {
 	Fn(FnDecl),
 	Struct(StructDecl),
 	Enum(EnumDecl),
-	Trait(TraitDecl),
+	Interface(InterfaceDecl),
 	Impl(ImplBlock),
 	Error,
 }
@@ -89,7 +89,7 @@ pub enum VariantKind {
 }
 
 #[derive(Debug, Clone)]
-pub struct TraitDecl {
+pub struct InterfaceDecl {
 	pub name: Symbol,
 	pub methods: Vec<FnSig>,
 	pub span: Span,
@@ -105,7 +105,7 @@ pub struct FnSig {
 
 #[derive(Debug, Clone)]
 pub struct ImplBlock {
-	pub trait_name: Symbol,
+	pub interface_name: Symbol,
 	pub target_type: Symbol,
 	pub methods: Vec<FnDecl>,
 	pub span: Span,

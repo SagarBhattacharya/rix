@@ -1,7 +1,6 @@
 use crate::frontend::ast::{
-	EnumDecl, FieldDef, ImplBlock, ItemId, ItemKind,
-	Program, Span, StructDecl, TraitDecl,
-	VariantDef, VariantKind,
+	EnumDecl, FieldDef, ImplBlock, InterfaceDecl, ItemId, ItemKind,
+	Program, Span, StructDecl, VariantDef, VariantKind,
 };
 use crate::frontend::lexer::Token;
 use crate::frontend::parser::engine::Parser;
@@ -17,7 +16,7 @@ impl Parser<'_, '_> {
 		Program { items }
 	}
 
-	/// `Item = FnDecl | StructDecl | EnumDecl | TraitDecl | ImplBlock ;`
+	/// `Item = FnDecl | StructDecl | EnumDecl | InterfaceDecl | ImplBlock ;`
 	fn parse_item(&mut self) -> ItemId {
 		let start_pos = self.pos;
 		let start = self.span().start;
@@ -35,9 +34,9 @@ impl Parser<'_, '_> {
 				let span = e.span;
 				self.alloc_item(ItemKind::Enum(e), span)
 			}),
-			Token::Trait => self.parse_trait_decl().map(|t| {
+			Token::Interface => self.parse_interface_decl().map(|t| {
 				let span = t.span;
-				self.alloc_item(ItemKind::Trait(t), span)
+				self.alloc_item(ItemKind::Interface(t), span)
 			}),
 			Token::Impl => self.parse_impl_block().map(|i| {
 				let span = i.span;
@@ -45,7 +44,7 @@ impl Parser<'_, '_> {
 			}),
 			_ => {
 				self.error_here(
-					"expected top-level declaration (`fn`, `struct`, `enum`, `trait`, or `impl`)",
+					"expected top-level declaration (`fn`, `struct`, `enum`, `interface`, or `impl`)",
 				);
 				Err(())
 			}
@@ -144,16 +143,16 @@ impl Parser<'_, '_> {
 		})
 	}
 
-	/// `TraitDecl = "trait" IDENT "{" { FnSig } "}" ;`
-	fn parse_trait_decl(&mut self) -> Result<TraitDecl, ()> {
-		let start = self.expect(Token::Trait, "expected `trait`")?.span;
-		let (name, _) = self.expect_ident("expected trait name")?;
-		self.expect(Token::LBrace, "expected `{` after trait name")?;
+	/// `InterfaceDecl = "interface" IDENT "{" { FnSig } "}" ;`
+	fn parse_interface_decl(&mut self) -> Result<InterfaceDecl, ()> {
+		let start = self.expect(Token::Interface, "expected `interface`")?.span;
+		let (name, _) = self.expect_ident("expected interface name")?;
+		self.expect(Token::LBrace, "expected `{` after interface name")?;
 
 		let (methods, close) =
-			self.parse_member_list(true, "expected `}` after trait methods", Self::parse_fn_sig)?;
+			self.parse_member_list(true, "expected `}` after interface methods", Self::parse_fn_sig)?;
 
-		Ok(TraitDecl {
+		Ok(InterfaceDecl {
 			name,
 			methods,
 			span: start.merge(close),
@@ -163,8 +162,8 @@ impl Parser<'_, '_> {
 	/// `ImplBlock = "impl" IDENT "for" IDENT "{" { FnDecl } "}" ;`
 	fn parse_impl_block(&mut self) -> Result<ImplBlock, ()> {
 		let start = self.expect(Token::Impl, "expected `impl`")?.span;
-		let (trait_name, _) = self.expect_ident("expected trait name after `impl`")?;
-		self.expect(Token::For, "expected `for` after trait name")?;
+		let (interface_name, _) = self.expect_ident("expected interface name after `impl`")?;
+		self.expect(Token::For, "expected `for` after interface name")?;
 		let (target_type, _) = self.expect_ident("expected target type after `for`")?;
 		self.expect(Token::LBrace, "expected `{` after impl header")?;
 
@@ -172,7 +171,7 @@ impl Parser<'_, '_> {
 			self.parse_member_list(false, "expected `}` after impl methods", Self::parse_fn_decl)?;
 
 		Ok(ImplBlock {
-			trait_name,
+			interface_name,
 			target_type,
 			methods,
 			span: start.merge(close),
