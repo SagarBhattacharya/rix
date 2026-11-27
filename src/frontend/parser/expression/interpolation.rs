@@ -119,8 +119,9 @@ impl Parser<'_, '_> {
 			.find(|&idx| !is_ident_continue(bytes[idx]))
 			.unwrap_or(bytes.len());
 
+		let sym = self.intern(&inner[id_start..end]);
 		let id = self.alloc_expr(
-			ExprKind::Ident(inner[id_start..end].to_string()),
+			ExprKind::Ident(sym),
 			Span::new(base + dollar_idx as u32, base + end as u32),
 		);
 		(id, end)

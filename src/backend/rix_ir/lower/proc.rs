@@ -7,7 +7,7 @@ use crate::backend::rix_ir::utils::scope::ScopeManager;
 use crate::backend::rix_ir::{
 	BlockId, RixBasicBlock, RixInstr, RixModule, RixPhi, RixProcedure, RixTerm, ValueId,
 };
-use crate::frontend::ast::AstRepo;
+use crate::frontend::ast::{AstRepo, Symbol};
 use crate::frontend::semantic::tables::ResolvedModule;
 
 pub struct RixProcedureBuilder<'a> {
@@ -44,7 +44,7 @@ impl<'a> RixProcedureBuilder<'a> {
 		}
 	}
 
-	pub fn add_param(&mut self, name: impl Into<String>) -> ValueId {
+	pub fn add_param(&mut self, name: Symbol) -> ValueId {
 		let id = self.ids.next_value();
 		self.params.push(id);
 		self.scopes.bind_immutable(name, id);
@@ -63,6 +63,17 @@ impl<'a> RixProcedureBuilder<'a> {
 }
 
 impl RixProcedureBuilder<'_> {
+	#[inline]
+	pub(super) fn intern_symbol(&mut self, sym: Symbol) -> usize {
+		let text = self.ast.resolve(sym);
+		if let Some(idx) = self.module.string_literals.get_index_of(text) {
+			idx
+		} else {
+			let (idx, _) = self.module.string_literals.insert_full(text.to_string());
+			idx
+		}
+	}
+
 	#[inline]
 	pub(super) fn intern_string(&mut self, value: String) -> usize {
 		let (idx, _) = self.module.string_literals.insert_full(value);

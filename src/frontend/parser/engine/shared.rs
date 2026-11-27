@@ -1,5 +1,5 @@
 use super::Parser;
-use crate::frontend::ast::{Span, TypeAnn};
+use crate::frontend::ast::{Span, Symbol, TypeAnn};
 use crate::frontend::lexer::Token;
 
 pub(crate) enum Literal {
@@ -11,28 +11,28 @@ pub(crate) enum Literal {
 
 pub(crate) enum IdentHead<T, F> {
 	Plain {
-		name: String,
+		name: Symbol,
 		span: Span,
 	},
 	Struct {
-		name: String,
+		name: Symbol,
 		fields: Vec<F>,
 		end: u32,
 	},
 	EnumUnit {
-		enum_name: String,
-		variant: String,
+		enum_name: Symbol,
+		variant: Symbol,
 		end: u32,
 	},
 	EnumTuple {
-		enum_name: String,
-		variant: String,
+		enum_name: Symbol,
+		variant: Symbol,
 		items: Vec<T>,
 		end: u32,
 	},
 	EnumStruct {
-		enum_name: String,
-		variant: String,
+		enum_name: Symbol,
+		variant: Symbol,
 		fields: Vec<F>,
 		end: u32,
 	},
@@ -107,7 +107,7 @@ impl Parser<'_, '_> {
 
 	fn parse_enum_head<T, F, PT, PF>(
 		&mut self,
-		enum_name: String,
+		enum_name: Symbol,
 		parse_item: PT,
 		parse_field: PF,
 	) -> Result<IdentHead<T, F>, ()>

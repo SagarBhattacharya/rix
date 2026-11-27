@@ -1,0 +1,147 @@
+use indexmap::IndexSet;
+
+use crate::frontend::ast::{AstRepo, Symbol};
+
+/// Dense, `Copy` handle to an interned type stored inside a [`TypePool`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TypeId(pub u32);
+
+impl TypeId {
+	pub const UNKNOWN: Self = Self(0);
+	pub const INT: Self = Self(1);
+	pub const FLOAT: Self = Self(2);
+	pub const BOOL: Self = Self(3);
+	pub const STR: Self = Self(4);
+	pub const UNIT: Self = Self(5);
+}
+
+/// Structural representation of a canonical Rix type inside [`TypePool`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TypeKind {
+	Unknown,
+	Int,
+	Float,
+	Bool,
+	Str,
+	Unit,
+	List(TypeId),
+	Struct(u32),
+	Enum(u16),
+}
+
+/// Compilation-local type arena deduplicating structural types into `Copy` [`TypeId`] handles.
+#[derive(Debug, Clone)]
+pub struct TypePool {
+	types: IndexSet<TypeKind>,
+	struct_names: Vec<Option<Symbol>>,
+	enum_names: Vec<Option<Symbol>>,
+}
+
+impl TypePool {
+	/// Creates a new pool pre-populated with the fixed primitive [`TypeId`] constants.
+	pub fn new() -> Self {
+		let mut types = IndexSet::new();
+		let primitives = [
+			(TypeId::UNKNOWN, TypeKind::Unknown),
+			(TypeId::INT, TypeKind::Int),
+			(TypeId::FLOAT, TypeKind::Float),
+			(TypeId::BOOL, TypeKind::Bool),
+			(TypeId::STR, TypeKind::Str),
+			(TypeId::UNIT, TypeKind::Unit),
+		];
+		for (expected_id, kind) in primitives {
+			let (idx, _) = types.insert_full(kind);
+			debug_assert_eq!(idx as u32, expected_id.0);
+		}
+
+		Self {
+			types,
+			struct_names: Vec::new(),
+			enum_names: Vec::new(),
+		}
+	}
+
+	/// Interns a [`TypeKind`] and returns its canonical [`TypeId`].
+	#[inline]
+	pub fn intern(&mut self, kind: TypeKind) -> TypeId {
+		let (idx, _) = self.types.insert_full(kind);
+		TypeId(u32::try_from(idx).expect("TypePool exceeded u32::MAX types"))
+	}
+
+	/// Interns `List[elem]` and returns its canonical [`TypeId`].
+	#[inline]
+	pub fn intern_list(&mut self, elem: TypeId) -> TypeId {
+		self.intern(TypeKind::List(elem))
+	}
+
+	/// Interns nominal struct `type_id` and records its interned [`Symbol`] for diagnostics.
+	pub fn intern_struct(&mut self, type_id: u32, name: Symbol) -> TypeId {
+		let idx = type_id as usize;
+		if idx >= self.struct_names.len() {
+			self.struct_names.resize(idx + 1, None);
+		}
+		self.struct_names[idx] = Some(name);
+		self.intern(TypeKind::Struct(type_id))
+	}
+
+	/// Interns nominal enum `enum_id` and records its interned [`Symbol`] for diagnostics.
+	pub fn intern_enum(&mut self, enum_id: u16, name: Symbol) -> TypeId {
+		let idx = enum_id as usize;
+		if idx >= self.enum_names.len() {
+			self.enum_names.resize(idx + 1, None);
+		}
+		self.enum_names[idx] = Some(name);
+		self.intern(TypeKind::Enum(enum_id))
+	}
+
+	/// Returns the structural [`TypeKind`] backing `id`.
+	#[inline]
+	pub fn kind(&self, id: TypeId) -> TypeKind {
+		*self
+			.types
+			.get_index(id.0 as usize)
+			.expect("invalid TypeId")
+	}
+
+	/// Checks whether an expression of type `actual` can be assigned to `expected`.
+	pub fn is_assignable(&self, expected: TypeId, actual: TypeId) -> bool {
+		if expected == actual || expected == TypeId::UNKNOWN || actual == TypeId::UNKNOWN {
+			return true;
+		}
+		match (self.kind(expected), self.kind(actual)) {
+			(TypeKind::List(e), TypeKind::List(a)) => self.is_assignable(e, a),
+			_ => false,
+		}
+	}
+
+	/// Formats `id` as a readable Rix type signature (e.g., `List[Int]`) for diagnostics.
+	pub fn display(&self, id: TypeId, ast: &AstRepo) -> String {
+		match self.kind(id) {
+			TypeKind::Unknown => "Unknown".to_string(),
+			TypeKind::Int => "Int".to_string(),
+			TypeKind::Float => "Float".to_string(),
+			TypeKind::Bool => "Bool".to_string(),
+			TypeKind::Str => "Str".to_string(),
+			TypeKind::Unit => "Unit".to_string(),
+			TypeKind::List(inner) => format!("List[{}]", self.display(inner, ast)),
+			TypeKind::Struct(idx) => self
+				.struct_names
+				.get(idx as usize)
+				.and_then(|&sym| sym)
+				.map(|sym| ast.resolve(sym).to_string())
+				.unwrap_or_else(|| format!("Struct#{idx}")),
+			TypeKind::Enum(idx) => self
+				.enum_names
+				.get(idx as usize)
+				.and_then(|&sym| sym)
+				.map(|sym| ast.resolve(sym).to_string())
+				.unwrap_or_else(|| format!("Enum#{idx}")),
+		}
+	}
+}
+
+impl Default for TypePool {
+	fn default() -> Self {
+		Self::new()
+	}
+}

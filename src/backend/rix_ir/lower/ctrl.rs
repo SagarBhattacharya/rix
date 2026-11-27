@@ -1,6 +1,6 @@
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::{IrBinOp, RixInstr, RixPhi, RixTerm, ValueId};
-use crate::frontend::ast::{Block, ExprId};
+use crate::frontend::ast::{Block, ExprId, Symbol};
 use rix_abi::{InternalFn, IntrinsicMethod, Tagged};
 
 impl RixProcedureBuilder<'_> {
@@ -118,7 +118,7 @@ impl RixProcedureBuilder<'_> {
 		self.switch_to(exit_bb);
 	}
 
-	pub(super) fn lower_for(&mut self, binding: &str, iter: ExprId, body: &Block) {
+	pub(super) fn lower_for(&mut self, binding: Symbol, iter: ExprId, body: &Block) {
 		let list_val = self.lower_expr(iter);
 		let idx_slot = self.ids.next_slot();
 		let zero = self.emit_const(Tagged::tag_int(0));
@@ -183,7 +183,7 @@ impl RixProcedureBuilder<'_> {
 		});
 
 		self.scopes.push_scope();
-		self.scopes.bind_immutable(binding.to_string(), item_val);
+		self.scopes.bind_immutable(binding, item_val);
 		self.lower_block(body);
 		self.scopes.pop_scope();
 

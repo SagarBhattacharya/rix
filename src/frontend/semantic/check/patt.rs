@@ -2,36 +2,41 @@ use std::collections::HashSet;
 
 use crate::frontend::ast::{
 	EnumInitPayload, EnumPatternPayload, ExprId,
-	FieldInit, MatchArm, PatternId, PatternKind, Span,
+	FieldInit, MatchArm, PatternId, PatternKind, Span, Symbol,
 };
-use crate::frontend::semantic::check::stmt::is_assignable;
 use crate::frontend::semantic::check::{CheckCtx, LocalBinding};
-use crate::frontend::semantic::tables::{RixType, SemaError, VariantShape};
+use crate::frontend::semantic::tables::{SemaError, VariantShape};
+use crate::frontend::semantic::types::{TypeId, TypeKind};
 
 impl CheckCtx<'_> {
 	pub(super) fn check_enum_init(
 		&mut self,
 		span: Span,
-		enum_name: &str,
-		variant: &str,
+		enum_name: Symbol,
+		variant: Symbol,
 		payload: &EnumInitPayload,
-	) -> RixType {
-		let Some(enum_info) = self.resolved.enum_defs.get(enum_name).cloned() else {
+	) -> TypeId {
+		let enum_str = self.sym_name(enum_name);
+		let var_str = self.sym_name(variant);
+
+		let Some(enum_info) = self.resolved.enum_defs.get(&enum_name).cloned() else {
 			self.check_enum_payload_exprs(payload);
 			self.errors.push(SemaError::new(
-				format!("undefined enum `{enum_name}`"),
+				format!("undefined enum `{enum_str}`"),
 				span,
 			));
-			return RixType::Unknown;
+			return TypeId::UNKNOWN;
 		};
 
-		let Some(var_info) = enum_info.variants.get(variant) else {
+		let enum_ty = self.resolved.types.intern_enum(enum_info.enum_id, enum_name);
+
+		let Some(var_info) = enum_info.variants.get(&variant) else {
 			self.check_enum_payload_exprs(payload);
 			self.errors.push(SemaError::new(
-				format!("enum `{enum_name}` has no variant `{variant}`"),
+				format!("enum `{enum_str}` has no variant `{var_str}`"),
 				span,
 			));
-			return RixType::Enum(enum_info.enum_id);
+			return enum_ty;
 		};
 
 		match (&var_info.shape, payload) {
@@ -40,18 +45,22 @@ impl CheckCtx<'_> {
 				if exprs.len() != expected_tys.len() {
 					self.errors.push(SemaError::new(
 						format!(
-							"variant `{enum_name}::{variant}` expects {} item(s), found {}",
+							"variant `{enum_str}::{var_str}` expects {} item(s), found {}",
 							expected_tys.len(),
 							exprs.len()
 						),
 						span,
 					));
 				}
-				for (&expr_id, expected) in exprs.iter().zip(expected_tys) {
+				for (&expr_id, &expected) in exprs.iter().zip(expected_tys) {
 					let actual = self.check_expr(expr_id);
-					if !is_assignable(expected, &actual) {
+					if !self.resolved.types.is_assignable(expected, actual) {
 						self.errors.push(SemaError::new(
-							format!("mismatched variant payload: expected `{expected:?}`, found `{actual:?}`"),
+							format!(
+								"mismatched variant payload: expected `{}`, found `{}`",
+								self.ty_name(expected),
+								self.ty_name(actual)
+							),
 							self.ast[expr_id].span,
 						));
 					}
@@ -66,13 +75,13 @@ impl CheckCtx<'_> {
 			_ => {
 				self.check_enum_payload_exprs(payload);
 				self.errors.push(SemaError::new(
-					format!("mismatched payload kind for `{enum_name}::{variant}`"),
+					format!("mismatched payload kind for `{enum_str}::{var_str}`"),
 					span,
 				));
 			}
 		}
 
-		RixType::Enum(enum_info.enum_id)
+		enum_ty
 	}
 
 	fn check_enum_payload_exprs(&mut self, payload: &EnumInitPayload) {
@@ -94,33 +103,38 @@ impl CheckCtx<'_> {
 	fn check_variant_struct_inits(
 		&mut self,
 		span: Span,
-		enum_name: &str,
-		variant: &str,
-		declared: &indexmap::IndexMap<String, RixType>,
+		enum_name: Symbol,
+		variant: Symbol,
+		declared: &indexmap::IndexMap<Symbol, TypeId>,
 		inits: &[FieldInit],
 	) {
+		let enum_str = self.sym_name(enum_name);
+		let var_str = self.sym_name(variant);
 		let mut seen = HashSet::with_capacity(inits.len());
+
 		for init in inits {
 			let val_ty = self.check_expr(init.value);
-			let Some(expected_ty) = declared.get(&init.name) else {
+			let field_str = self.sym_name(init.name);
+			let Some(&expected_ty) = declared.get(&init.name) else {
 				self.errors.push(SemaError::new(
-					format!("variant `{enum_name}::{variant}` has no field `{}`", init.name),
+					format!("variant `{enum_str}::{var_str}` has no field `{field_str}`"),
 					init.span,
 				));
 				continue;
 			};
-			if !seen.insert(init.name.clone()) {
+			if !seen.insert(init.name) {
 				self.errors.push(SemaError::new(
-					format!("duplicate field `{}` in initializer", init.name),
+					format!("duplicate field `{field_str}` in initializer"),
 					init.span,
 				));
 				continue;
 			}
-			if !is_assignable(expected_ty, &val_ty) {
+			if !self.resolved.types.is_assignable(expected_ty, val_ty) {
 				self.errors.push(SemaError::new(
 					format!(
-						"mismatched type for field `{}`: expected `{expected_ty:?}`, found `{val_ty:?}`",
-						init.name
+						"mismatched type for field `{field_str}`: expected `{}`, found `{}`",
+						self.ty_name(expected_ty),
+						self.ty_name(val_ty)
 					),
 					self.ast[init.value].span,
 				));
@@ -130,12 +144,12 @@ impl CheckCtx<'_> {
 		let missing: Vec<&str> = declared
 			.keys()
 			.filter(|k| !seen.contains(*k))
-			.map(String::as_str)
+			.map(|&k| self.sym_name(k))
 			.collect();
 		if !missing.is_empty() {
 			self.errors.push(SemaError::new(
 				format!(
-					"missing field(s) in `{enum_name}::{variant}` initializer: {}",
+					"missing field(s) in `{enum_str}::{var_str}` initializer: {}",
 					missing.join(", ")
 				),
 				span,
@@ -148,7 +162,7 @@ impl CheckCtx<'_> {
 		match_id: ExprId,
 		scrutinee: ExprId,
 		arms: &[MatchArm],
-	) -> RixType {
+	) -> TypeId {
 		let match_span = self.ast[match_id].span;
 		let scrutinee_ty = self.check_expr(scrutinee);
 
@@ -157,105 +171,107 @@ impl CheckCtx<'_> {
 				"`match` must have at least one arm",
 				match_span,
 			));
-			return RixType::Unknown;
+			return TypeId::UNKNOWN;
 		}
 
-		let mut unified_body_ty: Option<RixType> = None;
+		let mut unified_body_ty: Option<TypeId> = None;
 		for arm in arms {
 			self.push_scope();
-			self.check_pattern(arm.pattern, &scrutinee_ty);
+			self.check_pattern(arm.pattern, scrutinee_ty);
 			let body_ty = self.check_expr(arm.body);
 			self.pop_scope();
 
 			unified_body_ty = Some(match unified_body_ty {
 				None => body_ty,
 				Some(prev) if prev == body_ty => prev,
-				Some(_) => RixType::Unknown,
+				Some(_) => TypeId::UNKNOWN,
 			});
 		}
 
-		let exhaustive = self.verify_exhaustiveness(match_span, &scrutinee_ty, arms);
+		let exhaustive = self.verify_exhaustiveness(match_span, scrutinee_ty, arms);
 		self.resolved.exhaustive_matches[match_id.index()] = exhaustive;
 
-		unified_body_ty.unwrap_or(RixType::Unknown)
+		unified_body_ty.unwrap_or(TypeId::UNKNOWN)
 	}
 
-	fn check_pattern(&mut self, pattern_id: PatternId, expected_ty: &RixType) {
+	fn check_pattern(&mut self, pattern_id: PatternId, expected_ty: TypeId) {
 		let pattern = &self.ast[pattern_id];
 		match &pattern.kind {
 			PatternKind::Wildcard => {}
 
 			PatternKind::Ident(name) => {
-				if self.current_binding(name).is_some() {
+				if self.current_binding(*name).is_some() {
 					self.errors.push(SemaError::new(
-						format!("duplicate binding `{name}` in pattern"),
+						format!("duplicate binding `{}` in pattern", self.sym_name(*name)),
 						pattern.span,
 					));
 					return;
 				}
 				self.bind(
-					name.clone(),
+					*name,
 					LocalBinding::Immutable {
-						ty: expected_ty.clone(),
+						ty: expected_ty,
 						span: pattern.span,
 					},
 				);
 			}
 
 			PatternKind::Int(_) => {
-				if !matches!(expected_ty, RixType::Int | RixType::Unknown) {
+				if !matches!(expected_ty, TypeId::INT | TypeId::UNKNOWN) {
 					self.errors.push(SemaError::new(
-						format!("mismatched pattern: expected `{expected_ty:?}`, found `Int`"),
+						format!("mismatched pattern: expected `{}`, found `Int`", self.ty_name(expected_ty)),
 						pattern.span,
 					));
 				}
 			}
 
 			PatternKind::Bool(_) => {
-				if !matches!(expected_ty, RixType::Bool | RixType::Unknown) {
+				if !matches!(expected_ty, TypeId::BOOL | TypeId::UNKNOWN) {
 					self.errors.push(SemaError::new(
-						format!("mismatched pattern: expected `{expected_ty:?}`, found `Bool`"),
+						format!("mismatched pattern: expected `{}`, found `Bool`", self.ty_name(expected_ty)),
 						pattern.span,
 					));
 				}
 			}
 
 			PatternKind::Struct { name, fields } => {
+				let struct_str = self.sym_name(*name);
 				let Some(info) = self.resolved.struct_defs.get(name).cloned() else {
 					self.errors.push(SemaError::new(
-						format!("undefined struct `{name}` in pattern"),
+						format!("undefined struct `{struct_str}` in pattern"),
 						pattern.span,
 					));
 					return;
 				};
-				if let RixType::Struct(expected_id) = expected_ty
-					&& *expected_id != info.type_id
+				if let TypeKind::Struct(expected_id) = self.resolved.types.kind(expected_ty)
+					&& expected_id != info.type_id
 				{
 					self.errors.push(SemaError::new(
-						format!("mismatched struct pattern `{name}`"),
+						format!("mismatched struct pattern `{struct_str}`"),
 						pattern.span,
 					));
 				}
 
 				for fp in fields {
-					let Some(field_ty) = info.fields.get(&fp.name).cloned() else {
+					let field_str = self.sym_name(fp.name);
+					let Some(&field_ty) = info.fields.get(&fp.name) else {
 						self.errors.push(SemaError::new(
-							format!("struct `{name}` has no field `{}`", fp.name),
+							format!("struct `{struct_str}` has no field `{field_str}`"),
 							fp.span,
 						));
 						continue;
 					};
 					match fp.pattern {
-						Some(sub_pat) => self.check_pattern(sub_pat, &field_ty),
+						Some(sub_pat) => self.check_pattern(sub_pat, field_ty),
 						None => {
-							if self.current_binding(&fp.name).is_some() {
+							if self.current_binding(fp.name).is_some() {
 								self.errors.push(SemaError::new(
-									format!("duplicate binding `{}` in pattern", fp.name),
+									format!("duplicate binding `{field_str}` in pattern"),
 									fp.span,
 								));
 							} else {
 								self.bind(
-									fp.name.clone(),
+									fp.name,
 									LocalBinding::Immutable {
 										ty: field_ty,
 										span: fp.span,
@@ -272,25 +288,27 @@ impl CheckCtx<'_> {
 				variant,
 				payload,
 			} => {
+				let enum_str = self.sym_name(*enum_name);
+				let var_str = self.sym_name(*variant);
 				let Some(enum_info) = self.resolved.enum_defs.get(enum_name).cloned() else {
 					self.errors.push(SemaError::new(
-						format!("undefined enum `{enum_name}` in pattern"),
+						format!("undefined enum `{enum_str}` in pattern"),
 						pattern.span,
 					));
 					return;
 				};
-				if let RixType::Enum(expected_id) = expected_ty
-					&& *expected_id != enum_info.enum_id
+				if let TypeKind::Enum(expected_id) = self.resolved.types.kind(expected_ty)
+					&& expected_id != enum_info.enum_id
 				{
 					self.errors.push(SemaError::new(
-						format!("mismatched enum pattern `{enum_name}`"),
+						format!("mismatched enum pattern `{enum_str}`"),
 						pattern.span,
 					));
 				}
 
 				let Some(var_info) = enum_info.variants.get(variant).cloned() else {
 					self.errors.push(SemaError::new(
-						format!("enum `{enum_name}` has no variant `{variant}`"),
+						format!("enum `{enum_str}` has no variant `{var_str}`"),
 						pattern.span,
 					));
 					return;
@@ -302,40 +320,40 @@ impl CheckCtx<'_> {
 						if sub_pats.len() != item_tys.len() {
 							self.errors.push(SemaError::new(
 								format!(
-									"variant `{enum_name}::{variant}` expects {} item(s), found {}",
+									"variant `{enum_str}::{var_str}` expects {} item(s), found {}",
 									item_tys.len(),
 									sub_pats.len()
 								),
 								pattern.span,
 							));
 						}
-						for (&sub_pat, item_ty) in sub_pats.iter().zip(item_tys) {
+						for (&sub_pat, &item_ty) in sub_pats.iter().zip(item_tys) {
 							self.check_pattern(sub_pat, item_ty);
 						}
 					}
 					(VariantShape::Struct { fields }, EnumPatternPayload::Struct(fps)) => {
 						for fp in fps {
-							let Some(field_ty) = fields.get(&fp.name).cloned() else {
+							let field_str = self.sym_name(fp.name);
+							let Some(&field_ty) = fields.get(&fp.name) else {
 								self.errors.push(SemaError::new(
 									format!(
-										"variant `{enum_name}::{variant}` has no field `{}`",
-										fp.name
+										"variant `{enum_str}::{var_str}` has no field `{field_str}`"
 									),
 									fp.span,
 								));
 								continue;
 							};
 							match fp.pattern {
-								Some(sub_pat) => self.check_pattern(sub_pat, &field_ty),
+								Some(sub_pat) => self.check_pattern(sub_pat, field_ty),
 								None => {
-									if self.current_binding(&fp.name).is_some() {
+									if self.current_binding(fp.name).is_some() {
 										self.errors.push(SemaError::new(
-											format!("duplicate binding `{}` in pattern", fp.name),
+											format!("duplicate binding `{field_str}` in pattern"),
 											fp.span,
 										));
 									} else {
 										self.bind(
-											fp.name.clone(),
+											fp.name,
 											LocalBinding::Immutable {
 												ty: field_ty,
 												span: fp.span,
@@ -348,7 +366,7 @@ impl CheckCtx<'_> {
 					}
 					_ => {
 						self.errors.push(SemaError::new(
-							format!("mismatched pattern kind for `{enum_name}::{variant}`"),
+							format!("mismatched pattern kind for `{enum_str}::{var_str}`"),
 							pattern.span,
 						));
 					}
@@ -369,7 +387,7 @@ impl CheckCtx<'_> {
 	fn verify_exhaustiveness(
 		&mut self,
 		match_span: Span,
-		scrutinee_ty: &RixType,
+		scrutinee_ty: TypeId,
 		arms: &[MatchArm],
 	) -> bool {
 		if arms.iter().any(|arm| self.is_irrefutable(arm.pattern)) {
@@ -377,29 +395,29 @@ impl CheckCtx<'_> {
 		}
 
 		// Infer enum type from arms if scrutinee is gradually typed (`Unknown`).
-		let effective_ty = if *scrutinee_ty == RixType::Unknown {
+		let effective_ty = if scrutinee_ty == TypeId::UNKNOWN {
 			arms.iter()
 				.find_map(|arm| match &self.ast[arm.pattern].kind {
 					PatternKind::Enum { enum_name, .. } => self
 						.resolved
 						.enum_defs
 						.get(enum_name)
-						.map(|e| RixType::Enum(e.enum_id)),
+						.map(|e| self.resolved.types.intern_enum(e.enum_id, *enum_name)),
 					_ => None,
 				})
-				.unwrap_or(RixType::Unknown)
+				.unwrap_or(TypeId::UNKNOWN)
 		} else {
-			scrutinee_ty.clone()
+			scrutinee_ty
 		};
 
-		match effective_ty {
-			RixType::Enum(enum_id) => {
-				let Some((enum_name, enum_info)) = self
+		match self.resolved.types.kind(effective_ty) {
+			TypeKind::Enum(enum_id) => {
+				let Some((enum_sym, enum_info)) = self
 					.resolved
 					.enum_defs
 					.iter()
 					.find(|(_, info)| info.enum_id == enum_id)
-					.map(|(n, i)| (n.clone(), i.clone()))
+					.map(|(&s, i)| (s, i.clone()))
 				else {
 					return false;
 				};
@@ -411,18 +429,19 @@ impl CheckCtx<'_> {
 						variant,
 						payload,
 					} = &self.ast[arm.pattern].kind
-						&& pat_enum == &enum_name
+						&& *pat_enum == enum_sym
 						&& self.is_payload_irrefutable(payload)
 					{
-						covered.insert(variant.clone());
+						covered.insert(*variant);
 					}
 				}
 
+				let enum_str = self.sym_name(enum_sym);
 				let mut missing: Vec<String> = enum_info
 					.variants
 					.keys()
 					.filter(|v| !covered.contains(*v))
-					.map(|v| format!("{enum_name}::{v}"))
+					.map(|&v| format!("{enum_str}::{}", self.sym_name(v)))
 					.collect();
 				missing.sort();
 
@@ -436,7 +455,7 @@ impl CheckCtx<'_> {
 				true
 			}
 
-			RixType::Bool => {
+			TypeKind::Bool => {
 				let mut has_true = false;
 				let mut has_false = false;
 				for arm in arms {
@@ -462,7 +481,7 @@ impl CheckCtx<'_> {
 				true
 			}
 
-			RixType::Int | RixType::Float | RixType::Str | RixType::Unit | RixType::List(_) | RixType::Struct(_) => {
+			TypeKind::Int | TypeKind::Float | TypeKind::Str | TypeKind::Unit | TypeKind::List(_) | TypeKind::Struct(_) => {
 				self.errors.push(SemaError::new(
 					"non-exhaustive patterns: wildcard `_` arm required",
 					match_span,
@@ -470,8 +489,8 @@ impl CheckCtx<'_> {
 				false
 			}
 
-			// Gradually typed (`Unknown`) scrutinee without enum arms: allow, emit `rix_trap` fallback.
-			RixType::Unknown => false,
+			// Gradually typed (`Unknown`) scrutinee without enum arms: allow, emit `__rix_rt_trap` fallback.
+			TypeKind::Unknown => false,
 		}
 	}
 

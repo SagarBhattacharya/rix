@@ -1,11 +1,23 @@
 use core::alloc::Layout;
+use core::ffi::{c_int, c_void};
 use core::hint::spin_loop;
+use core::ptr;
 use core::sync::atomic::{AtomicU8, Ordering};
+
 use crate::utils::panic::abort_with_msg;
+
+#[repr(C)]
+struct GcStackBase {
+	mem_base: *mut c_void,
+}
 
 #[link(name = "gc")]
 unsafe extern "C" {
 	fn GC_init();
+	fn GC_allow_register_threads();
+	fn GC_thread_is_registered() -> c_int;
+	fn GC_get_stack_base(sb: *mut GcStackBase) -> c_int;
+	fn GC_register_my_thread(sb: *const GcStackBase) -> c_int;
 	fn GC_malloc(size: usize) -> *mut u8;
 	fn GC_malloc_atomic(size: usize) -> *mut u8;
 }
@@ -16,21 +28,34 @@ const GC_READY: u8 = 2;
 
 static GC_STATE: AtomicU8 = AtomicU8::new(GC_UNINIT);
 
-/// Initializes Boehm GC exactly once in a thread-safe, `#![no_std]`-compatible manner.
+/// Initializes Boehm GC once and registers the calling thread's stack for root scanning.
 #[inline]
 pub fn init() {
-	if GC_STATE.load(Ordering::Acquire) == GC_READY {
-		return;
+	if GC_STATE.load(Ordering::Acquire) != GC_READY {
+		if GC_STATE
+			.compare_exchange(GC_UNINIT, GC_INITING, Ordering::AcqRel, Ordering::Acquire)
+			.is_ok()
+		{
+			unsafe {
+				GC_init();
+				GC_allow_register_threads();
+			}
+			GC_STATE.store(GC_READY, Ordering::Release);
+		} else {
+			while GC_STATE.load(Ordering::Acquire) != GC_READY {
+				spin_loop();
+			}
+		}
 	}
-	if GC_STATE
-		.compare_exchange(GC_UNINIT, GC_INITING, Ordering::AcqRel, Ordering::Acquire)
-		.is_ok()
-	{
-		unsafe { GC_init() };
-		GC_STATE.store(GC_READY, Ordering::Release);
-	} else {
-		while GC_STATE.load(Ordering::Acquire) != GC_READY {
-			spin_loop();
+
+	unsafe {
+		if GC_thread_is_registered() == 0 {
+			let mut sb = GcStackBase {
+				mem_base: ptr::null_mut(),
+			};
+			if GC_get_stack_base(&mut sb) == 0 {
+				let _ = GC_register_my_thread(&sb);
+			}
 		}
 	}
 }

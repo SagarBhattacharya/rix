@@ -45,7 +45,7 @@ impl RixModuleBuilder {
 					ast,
 					resolved,
 					&mut self.module,
-					decl.name.clone(),
+					ast.resolve(decl.name).to_string(),
 				);
 
 				let entry = builder.new_block("entry");
@@ -53,7 +53,7 @@ impl RixModuleBuilder {
 
 				for param in &decl.params {
 					if let Param::Named { name, .. } = param {
-						builder.add_param(name);
+						builder.add_param(*name);
 					}
 				}
 

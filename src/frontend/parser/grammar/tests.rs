@@ -94,7 +94,10 @@ fn parses_nested_patterns_with_negative_literals_and_field_punning() {
 	else {
 		panic!("expected enum struct pattern");
 	};
-	assert_eq!((enum_name.as_str(), variant.as_str()), ("Event", "Request"));
+	assert_eq!(
+		(ast.resolve(*enum_name), ast.resolve(*variant)),
+		("Event", "Request")
+	);
 	assert_eq!(fields.len(), 4);
 	assert!(matches!(
 		ast[fields[2].pattern.unwrap()].kind,
@@ -131,7 +134,7 @@ fn recovers_across_trait_methods_impl_bodies_and_items() {
 		panic!("expected trait");
 	};
 	assert_eq!(t.methods.len(), 1);
-	assert_eq!(t.methods[0].name, "valid_sig");
+	assert_eq!(ast.resolve(t.methods[0].name), "valid_sig");
 
 	let ItemKind::Impl(imp) = &ast[prog.items[1]].kind else {
 		panic!("expected impl");

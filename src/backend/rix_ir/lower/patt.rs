@@ -3,21 +3,19 @@ use rix_abi::{InternalFn, Tagged};
 
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::{BlockId, IrBinOp, RixInstr, RixPhi, RixTerm, ValueId};
-use crate::frontend::ast::{
-	EnumInitPayload, EnumPatternPayload, ExprId, MatchArm, PatternId, PatternKind,
-};
+use crate::frontend::ast::{EnumInitPayload, EnumPatternPayload, ExprId, MatchArm, PatternId, PatternKind, Symbol};
 use crate::frontend::semantic::tables::VariantShape;
 
 impl RixProcedureBuilder<'_> {
 	pub(super) fn lower_enum_init(
 		&mut self,
-		enum_name: &str,
-		variant: &str,
+		enum_name: Symbol,
+		variant: Symbol,
 		payload: &EnumInitPayload,
 	) -> ValueId {
-		let enum_info = &self.resolved.enum_defs[enum_name];
+		let enum_info = &self.resolved.enum_defs[&enum_name];
 		let enum_id = enum_info.enum_id;
-		let var_info = &enum_info.variants[variant];
+		let var_info = &enum_info.variants[&variant];
 		let variant_idx = var_info.variant_idx;
 
 		let slot_values: Vec<ValueId> = match (&var_info.shape, payload) {
@@ -26,7 +24,7 @@ impl RixProcedureBuilder<'_> {
 				exprs.iter().map(|&e| self.lower_expr(e)).collect()
 			}
 			(VariantShape::Struct { fields }, EnumInitPayload::Struct(inits)) => {
-				let field_order: Vec<String> = fields.keys().cloned().collect();
+				let field_order: Vec<Symbol> = fields.keys().cloned().collect();
 				let mut evaluated = HashMap::with_capacity(inits.len());
 				for init in inits {
 					evaluated.insert(init.name.clone(), self.lower_expr(init.value));
@@ -36,7 +34,9 @@ impl RixProcedureBuilder<'_> {
 			_ => unreachable!("enum payload validated by sema"),
 		};
 
-		let slot_count = u16::try_from(slot_values.len()).expect("too many enum payload slots");
+		let slot_count = u16::try_from(slot_values.len())
+			.expect("too many enum payload slots");
+
 		let dst = self.ids.next_value();
 		self.emit(RixInstr::EnumNew {
 			dst,
@@ -119,7 +119,7 @@ impl RixProcedureBuilder<'_> {
 			PatternKind::Wildcard => {}
 
 			PatternKind::Ident(name) => {
-				self.scopes.bind_immutable(name.clone(), val);
+				self.scopes.bind_immutable(*name, val);
 			}
 
 			PatternKind::Int(n) => {
@@ -134,7 +134,7 @@ impl RixProcedureBuilder<'_> {
 
 			PatternKind::Struct { fields, .. } => {
 				for fp in fields {
-					let field_str_idx = self.intern_string(fp.name.clone());
+					let field_str_idx = self.intern_symbol(fp.name);
 					let field_val = self.ids.next_value();
 					self.emit(RixInstr::FieldGet {
 						dst: field_val,
@@ -144,7 +144,7 @@ impl RixProcedureBuilder<'_> {
 
 					match fp.pattern {
 						Some(sub_pat) => self.lower_pattern(field_val, sub_pat, on_fail),
-						None => self.scopes.bind_immutable(fp.name.clone(), field_val),
+						None => self.scopes.bind_immutable(fp.name, field_val),
 					}
 				}
 			}
@@ -198,7 +198,7 @@ impl RixProcedureBuilder<'_> {
 							});
 							match fp.pattern {
 								Some(sub_pat) => self.lower_pattern(field_val, sub_pat, on_fail),
-								None => self.scopes.bind_immutable(fp.name.clone(), field_val),
+								None => self.scopes.bind_immutable(fp.name, field_val),
 							}
 						}
 					}

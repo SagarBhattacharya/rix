@@ -1,16 +1,17 @@
 use crate::frontend::ast::{AssignOp, Block, ExprId, ExprKind, StmtId, StmtKind};
 use crate::frontend::semantic::check::{CheckCtx, LocalBinding};
-use crate::frontend::semantic::tables::{RixType, SemaError, VarAccess};
+use crate::frontend::semantic::tables::{SemaError, VarAccess};
+use crate::frontend::semantic::types::{TypeId, TypeKind};
 
 impl CheckCtx<'_> {
-	pub(super) fn check_block(&mut self, block: &Block) -> RixType {
+	pub(super) fn check_block(&mut self, block: &Block) -> TypeId {
 		self.push_scope();
 		for &stmt_id in &block.stmts {
 			self.check_stmt(stmt_id);
 		}
 		let tail_ty = match block.tail_expr {
 			Some(expr_id) => self.check_expr(expr_id),
-			None => RixType::Unit,
+			None => TypeId::UNIT,
 		};
 		self.pop_scope();
 		tail_ty
@@ -29,9 +30,13 @@ impl CheckCtx<'_> {
 				let declared_ty = match type_ann {
 					Some(ann) => {
 						let ann_ty = self.resolve_type_ann(ann);
-						if !is_assignable(&ann_ty, &init_ty) {
+						if !self.resolved.types.is_assignable(ann_ty, init_ty) {
 							self.errors.push(SemaError::new(
-								format!("mismatched types: expected `{ann_ty:?}`, found `{init_ty:?}`"),
+								format!(
+									"mismatched types: expected `{}`, found `{}`",
+									self.ty_name(ann_ty),
+									self.ty_name(init_ty)
+								),
 								self.ast[*init].span,
 							));
 						}
@@ -40,25 +45,25 @@ impl CheckCtx<'_> {
 					None => init_ty,
 				};
 
-				if let Some(prev) = self.current_binding(name) {
+				if let Some(prev) = self.current_binding(*name) {
 					let prev_span = match prev {
-						LocalBinding::Immutable { span, .. } | LocalBinding::Mutable { span, .. } => *span,
+						LocalBinding::Immutable { span, .. } | LocalBinding::Mutable { span, .. } => span,
 						LocalBinding::Poisoned => stmt.span,
 					};
 					self.errors.push(SemaError::with_note(
-						format!("`{name}` is already declared in this scope"),
+						format!("`{}` is already declared in this scope", self.sym_name(*name)),
 						stmt.span,
 						prev_span,
 						"previously declared here",
 					));
-					self.bind(name.clone(), LocalBinding::Poisoned);
+					self.bind(*name, LocalBinding::Poisoned);
 					return;
 				}
 
 				if *is_final {
 					self.resolved.decl_access[stmt_id.index()] = Some(VarAccess::Immutable);
 					self.bind(
-						name.clone(),
+						*name,
 						LocalBinding::Immutable {
 							ty: declared_ty,
 							span: stmt.span,
@@ -67,7 +72,7 @@ impl CheckCtx<'_> {
 				} else {
 					self.resolved.decl_access[stmt_id.index()] = Some(VarAccess::Mutable);
 					self.bind(
-						name.clone(),
+						*name,
 						LocalBinding::Mutable {
 							ty: declared_ty,
 							span: stmt.span,
@@ -110,9 +115,9 @@ impl CheckCtx<'_> {
 
 			StmtKind::While { cond, body } => {
 				let cond_ty = self.check_expr(*cond);
-				if cond_ty != RixType::Bool && cond_ty != RixType::Unknown {
+				if cond_ty != TypeId::BOOL && cond_ty != TypeId::UNKNOWN {
 					self.errors.push(SemaError::new(
-						format!("`while` condition must be `Bool`, found `{cond_ty:?}`"),
+						format!("`while` condition must be `Bool`, found `{}`", self.ty_name(cond_ty)),
 						self.ast[*cond].span,
 					));
 				}
@@ -127,21 +132,21 @@ impl CheckCtx<'_> {
 				body,
 			} => {
 				let iter_ty = self.check_expr(*iter);
-				let elem_ty = match iter_ty {
-					RixType::List(elem) => *elem,
-					RixType::Unknown => RixType::Unknown,
-					other => {
+				let elem_ty = match self.resolved.types.kind(iter_ty) {
+					TypeKind::List(elem) => elem,
+					TypeKind::Unknown => TypeId::UNKNOWN,
+					_ => {
 						self.errors.push(SemaError::new(
-							format!("cannot iterate over value of type `{other:?}`"),
+							format!("cannot iterate over value of type `{}`", self.ty_name(iter_ty)),
 							self.ast[*iter].span,
 						));
-						RixType::Unknown
+						TypeId::UNKNOWN
 					}
 				};
 
 				self.push_scope();
 				self.bind(
-					binding.clone(),
+					*binding,
 					LocalBinding::Immutable {
 						ty: elem_ty,
 						span: stmt.span,
@@ -162,20 +167,25 @@ impl CheckCtx<'_> {
 		let target = &self.ast[target_id];
 
 		match &target.kind {
-			ExprKind::Ident(name) => match self.resolve(name).cloned() {
+			ExprKind::Ident(name) => match self.resolve(*name) {
 				Some(LocalBinding::Mutable { ty, .. }) => {
 					self.record_ident_access(target_id, VarAccess::Mutable);
-					self.resolved.set_type(target_id, ty.clone());
-					if !is_assignable(&ty, &val_ty) {
+					self.resolved.set_type(target_id, ty);
+					if !self.resolved.types.is_assignable(ty, val_ty) {
 						self.errors.push(SemaError::new(
-							format!("cannot assign `{val_ty:?}` to variable `{name}` of type `{ty:?}`"),
+							format!(
+								"cannot assign `{}` to variable `{}` of type `{}`",
+								self.ty_name(val_ty),
+								self.sym_name(*name),
+								self.ty_name(ty)
+							),
 							self.ast[value_id].span,
 						));
 					}
 				}
 				Some(LocalBinding::Immutable { span, .. }) => {
 					self.errors.push(SemaError::with_note(
-						format!("cannot assign to `final` variable `{name}`"),
+						format!("cannot assign to `final` variable `{}`", self.sym_name(*name)),
 						target.span,
 						span,
 						"declared as `final` here",
@@ -184,7 +194,7 @@ impl CheckCtx<'_> {
 				Some(LocalBinding::Poisoned) => {}
 				None => {
 					self.errors.push(SemaError::new(
-						format!("undefined variable `{name}`"),
+						format!("undefined variable `{}`", self.sym_name(*name)),
 						target.span,
 					));
 				}
@@ -192,9 +202,13 @@ impl CheckCtx<'_> {
 
 			ExprKind::FieldAccess { .. } => {
 				let field_ty = self.check_expr(target_id);
-				if !is_assignable(&field_ty, &val_ty) {
+				if !self.resolved.types.is_assignable(field_ty, val_ty) {
 					self.errors.push(SemaError::new(
-						format!("cannot assign `{val_ty:?}` to field of type `{field_ty:?}`"),
+						format!(
+							"cannot assign `{}` to field of type `{}`",
+							self.ty_name(val_ty),
+							self.ty_name(field_ty)
+						),
 						self.ast[value_id].span,
 					));
 				}
@@ -202,10 +216,14 @@ impl CheckCtx<'_> {
 
 			ExprKind::Index { object, index } => {
 				let elem_ty = self.check_index(target.span, *object, *index);
-				self.resolved.set_type(target_id, elem_ty.clone());
-				if !is_assignable(&elem_ty, &val_ty) {
+				self.resolved.set_type(target_id, elem_ty);
+				if !self.resolved.types.is_assignable(elem_ty, val_ty) {
 					self.errors.push(SemaError::new(
-						format!("cannot assign `{val_ty:?}` to list element of type `{elem_ty:?}`"),
+						format!(
+							"cannot assign `{}` to list element of type `{}`",
+							self.ty_name(val_ty),
+							self.ty_name(elem_ty)
+						),
 						self.ast[value_id].span,
 					));
 				}
@@ -216,14 +234,5 @@ impl CheckCtx<'_> {
 				self.check_expr(target_id);
 			}
 		}
-	}
-}
-
-#[inline]
-pub(super) fn is_assignable(expected: &RixType, actual: &RixType) -> bool {
-	match (expected, actual) {
-		(RixType::Unknown, _) | (_, RixType::Unknown) => true,
-		(RixType::List(e), RixType::List(a)) => is_assignable(e, a),
-		_ => expected == actual,
 	}
 }

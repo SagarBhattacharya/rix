@@ -1,8 +1,13 @@
 use std::ops::Index;
+use lasso::{Rodeo, Spur};
+
 use crate::frontend::ast::{
-	Expr, ExprKind, Item, ItemKind, 
-	Pattern, PatternKind, Stmt, StmtKind
+	Expr, ExprKind, Item, ItemKind,
+	Pattern, PatternKind, Stmt, StmtKind,
 };
+
+/// 4-byte `Copy` handle for an interned identifier, type name, or field/method name.
+pub type Symbol = Spur;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Span {
@@ -46,6 +51,7 @@ define_node_id!(PatternId);
 
 #[derive(Debug, Default, Clone)]
 pub struct AstRepo {
+	interner: Rodeo,
 	items: Vec<Item>,
 	stmts: Vec<Stmt>,
 	exprs: Vec<Expr>,
@@ -55,6 +61,21 @@ pub struct AstRepo {
 impl AstRepo {
 	pub fn new() -> Self {
 		Self::default()
+	}
+
+	#[inline]
+	pub fn intern(&mut self, text: impl AsRef<str>) -> Symbol {
+		self.interner.get_or_intern(text)
+	}
+
+	#[inline]
+	pub fn lookup(&self, text: impl AsRef<str>) -> Option<Symbol> {
+		self.interner.get(text)
+	}
+
+	#[inline]
+	pub fn resolve(&self, sym: Symbol) -> &str {
+		self.interner.resolve(&sym)
 	}
 
 	#[inline]

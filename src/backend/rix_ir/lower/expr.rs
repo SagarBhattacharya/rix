@@ -3,8 +3,9 @@ use rix_abi::{InternalFn, IntrinsicMethod, Tagged};
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::utils::Binding;
 use crate::backend::rix_ir::{IrBinOp, IrUnaryOp, RixInstr, ValueId};
-use crate::frontend::ast::{AssignOp, BinaryOp, ExprId, ExprKind, UnaryOp};
-use crate::frontend::semantic::tables::{Callee, RixType};
+use crate::frontend::ast::{AssignOp, BinaryOp, ExprId, ExprKind, Symbol, UnaryOp};
+use crate::frontend::semantic::tables::Callee;
+use crate::frontend::semantic::types::TypeId;
 
 impl RixProcedureBuilder<'_> {
 	pub(super) fn lower_expr(&mut self, expr_id: ExprId) -> ValueId {
@@ -19,7 +20,9 @@ impl RixProcedureBuilder<'_> {
 				dst
 			}
 
-			ExprKind::Ident(name) => match self.scopes.resolve(name).expect("ident validated by sema") {
+			ExprKind::Ident(name) => match self.scopes.resolve(*name)
+				.expect("ident validated by sema")
+			{
 				Binding::Immutable(val) => val,
 				Binding::Mutable(slot) => {
 					let dst = self.ids.next_value();
@@ -48,8 +51,8 @@ impl RixProcedureBuilder<'_> {
 				BinaryOp::And => self.lower_short_circuit(*lhs, *rhs, true),
 				BinaryOp::Or => self.lower_short_circuit(*lhs, *rhs, false),
 				BinaryOp::Add => {
-					let is_int_add = *self.resolved.type_of(*lhs) == RixType::Int
-						&& *self.resolved.type_of(*rhs) == RixType::Int;
+					let is_int_add = self.resolved.type_of(*lhs) == TypeId::INT
+						&& self.resolved.type_of(*rhs) == TypeId::INT;
 					let lhs_val = self.lower_expr(*lhs);
 					let rhs_val = self.lower_expr(*rhs);
 					let dst = self.ids.next_value();
@@ -106,7 +109,7 @@ impl RixProcedureBuilder<'_> {
 					Callee::User(callee) => {
 						self.emit(RixInstr::Call {
 							dst,
-							callee: callee.clone(),
+							callee: self.ast.resolve(*callee).to_string(),
 							args: lowered_args,
 						});
 					}
@@ -134,7 +137,7 @@ impl RixProcedureBuilder<'_> {
 					Callee::User(callee) => {
 						self.emit(RixInstr::Call {
 							dst,
-							callee: callee.clone(),
+							callee: self.ast.resolve(*callee).to_string(),
 							args: call_args,
 						});
 					}
@@ -191,7 +194,7 @@ impl RixProcedureBuilder<'_> {
 				let info = &self.resolved.struct_defs[name];
 				let (type_id, field_count) = (info.type_id, info.fields.len() as u32);
 
-				let lowered_fields: Vec<(String, ValueId)> = fields
+				let lowered_fields: Vec<(Symbol, ValueId)> = fields
 					.iter()
 					.map(|f| (f.name.clone(), self.lower_expr(f.value)))
 					.collect();
@@ -204,7 +207,7 @@ impl RixProcedureBuilder<'_> {
 				});
 
 				for (field_name, val) in lowered_fields {
-					let field_str_idx = self.intern_string(field_name);
+					let field_str_idx = self.intern_symbol(field_name);
 					let unused = self.ids.next_value();
 					self.emit(RixInstr::FieldSet {
 						dst: unused,
@@ -219,7 +222,7 @@ impl RixProcedureBuilder<'_> {
 
 			ExprKind::FieldAccess { object, field } => {
 				let obj = self.lower_expr(*object);
-				let field_str_idx = self.intern_string(field.clone());
+				let field_str_idx = self.intern_symbol(*field);
 				let dst = self.ids.next_value();
 				self.emit(RixInstr::FieldGet {
 					dst,
@@ -233,7 +236,7 @@ impl RixProcedureBuilder<'_> {
 				enum_name,
 				variant,
 				payload,
-			} => self.lower_enum_init(enum_name, variant, payload),
+			} => self.lower_enum_init(*enum_name, *variant, payload),
 
 			ExprKind::Match { scrutinee, arms } => self.lower_match(expr_id, *scrutinee, arms),
 
@@ -243,13 +246,15 @@ impl RixProcedureBuilder<'_> {
 
 	pub(super) fn lower_assign(&mut self, target_id: ExprId, op: AssignOp, value_id: ExprId) {
 		let is_int_compound = op == AssignOp::AddAssign
-			&& *self.resolved.type_of(target_id) == RixType::Int
-			&& *self.resolved.type_of(value_id) == RixType::Int;
+			&& self.resolved.type_of(target_id) == TypeId::INT
+			&& self.resolved.type_of(value_id) == TypeId::INT;
 
 		let target = &self.ast[target_id];
 		match &target.kind {
 			ExprKind::Ident(name) => {
-				let Binding::Mutable(slot) = self.scopes.resolve(name).expect("lvalue validated by sema") else {
+				let Binding::Mutable(slot) = self.scopes.resolve(*name)
+					.expect("lvalue validated by sema") 
+				else {
 					unreachable!("immutability validated by sema");
 				};
 
@@ -267,7 +272,7 @@ impl RixProcedureBuilder<'_> {
 
 			ExprKind::FieldAccess { object, field } => {
 				let obj = self.lower_expr(*object);
-				let field_str_idx = self.intern_string(field.clone());
+				let field_str_idx = self.intern_symbol(*field);
 				let rhs = self.lower_expr(value_id);
 
 				let stored = if op == AssignOp::Assign {

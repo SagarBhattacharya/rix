@@ -115,7 +115,8 @@ impl Parser<'_, '_> {
 			Token::Match => self.parse_match_expr(),
 			Token::SelfLower => {
 				let tok = self.bump();
-				Ok(self.alloc_expr(ExprKind::Ident("self".to_string()), tok.span))
+				let sym = self.intern("self");
+				Ok(self.alloc_expr(ExprKind::Ident(sym), tok.span))
 			}
 			_ => {
 				self.error_here("expected expression");

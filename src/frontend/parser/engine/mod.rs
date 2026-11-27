@@ -7,6 +7,7 @@ mod tests;
 use crate::diag::DiagBag;
 use crate::frontend::ast::{
 	AstRepo, ExprId, ExprKind, ItemId, ItemKind, PatternId, PatternKind, Span, StmtId, StmtKind,
+	Symbol,
 };
 use crate::frontend::lexer::Token;
 use logos::Logos;
@@ -69,6 +70,11 @@ impl<'src, 'a> Parser<'src, 'a> {
 			pos: 0,
 			steps: Cell::new(0),
 		}
+	}
+
+	#[inline]
+	pub(crate) fn intern(&mut self, text: impl AsRef<str>) -> Symbol {
+		self.ast.intern(text)
 	}
 
 	#[inline]
@@ -158,9 +164,10 @@ impl<'src, 'a> Parser<'src, 'a> {
 		}
 	}
 
-	pub(crate) fn expect_ident(&mut self, msg: &str) -> Result<(String, Span), ()> {
+	pub(crate) fn expect_ident(&mut self, msg: &str) -> Result<(Symbol, Span), ()> {
 		let tok = self.expect(Token::Ident, msg)?;
-		Ok((self.slice(tok.span).to_string(), tok.span))
+		let sym = self.intern(self.slice(tok.span));
+		Ok((sym, tok.span))
 	}
 
 	pub(crate) fn error_here(&mut self, msg: impl Into<String>) {

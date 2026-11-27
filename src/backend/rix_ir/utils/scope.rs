@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crate::backend::rix_ir::{SlotId, ValueId};
+use crate::frontend::ast::Symbol;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Binding {
@@ -12,7 +13,7 @@ pub enum Binding {
 
 #[derive(Debug, Default)]
 pub struct ScopeManager {
-	frames: Vec<HashMap<String, Binding>>,
+	frames: Vec<HashMap<Symbol, Binding>>,
 }
 
 impl ScopeManager {
@@ -34,29 +35,29 @@ impl ScopeManager {
 	}
 
 	/// Bind an immutable (`final`) identifier in the current scope.
-	pub fn bind_immutable(&mut self, name: impl Into<String>, val: ValueId) {
+	pub fn bind_immutable(&mut self, name: Symbol, val: ValueId) {
 		let frame = self.frames.last_mut().expect("no active scope frame");
-		frame.insert(name.into(), Binding::Immutable(val));
+		frame.insert(name, Binding::Immutable(val));
 	}
 
 	/// Bind a mutable (`var`) identifier in the current scope.
-	pub fn bind_mutable(&mut self, name: impl Into<String>, slot: SlotId) {
+	pub fn bind_mutable(&mut self, name: Symbol, slot: SlotId) {
 		let frame = self.frames.last_mut().expect("no active scope frame");
-		frame.insert(name.into(), Binding::Mutable(slot));
+		frame.insert(name, Binding::Mutable(slot));
 	}
 
-	/// Check whether `name` is already declared in the innermost scope (for redeclaration errors).
-	pub fn is_declared_in_current(&self, name: &str) -> bool {
+	/// Check whether `name` is already declared in the innermost scope.
+	pub fn is_declared_in_current(&self, name: Symbol) -> bool {
 		self.frames
 			.last()
-			.is_some_and(|frame| frame.contains_key(name))
+			.is_some_and(|frame| frame.contains_key(&name))
 	}
 
 	/// Resolve `name` from innermost scope to outermost scope.
-	pub fn resolve(&self, name: &str) -> Option<Binding> {
+	pub fn resolve(&self, name: Symbol) -> Option<Binding> {
 		self.frames
 			.iter()
 			.rev()
-			.find_map(|frame| frame.get(name).copied())
+			.find_map(|frame| frame.get(&name).copied())
 	}
 }

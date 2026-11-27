@@ -11,7 +11,7 @@ pub struct Program {
 
 #[derive(Debug, Clone)]
 pub struct TypeAnn {
-	pub name: String,
+	pub name: Symbol,
 	pub args: Vec<TypeAnn>,
 	pub span: Span,
 }
@@ -36,7 +36,7 @@ pub enum ItemKind {
 
 #[derive(Debug, Clone)]
 pub struct FnDecl {
-	pub name: String,
+	pub name: Symbol,
 	pub params: Vec<Param>,
 	pub ret_type: Option<TypeAnn>,
 	pub body: Block,
@@ -47,7 +47,7 @@ pub struct FnDecl {
 pub enum Param {
 	SelfParam { span: Span },
 	Named {
-		name: String,
+		name: Symbol,
 		type_ann: Option<TypeAnn>,
 		span: Span,
 	},
@@ -55,28 +55,28 @@ pub enum Param {
 
 #[derive(Debug, Clone)]
 pub struct StructDecl {
-	pub name: String,
+	pub name: Symbol,
 	pub fields: Vec<FieldDef>,
 	pub span: Span,
 }
 
 #[derive(Debug, Clone)]
 pub struct FieldDef {
-	pub name: String,
+	pub name: Symbol,
 	pub type_ann: TypeAnn,
 	pub span: Span,
 }
 
 #[derive(Debug, Clone)]
 pub struct EnumDecl {
-	pub name: String,
+	pub name: Symbol,
 	pub variants: Vec<VariantDef>,
 	pub span: Span,
 }
 
 #[derive(Debug, Clone)]
 pub struct VariantDef {
-	pub name: String,
+	pub name: Symbol,
 	pub kind: VariantKind,
 	pub span: Span,
 }
@@ -90,14 +90,14 @@ pub enum VariantKind {
 
 #[derive(Debug, Clone)]
 pub struct TraitDecl {
-	pub name: String,
+	pub name: Symbol,
 	pub methods: Vec<FnSig>,
 	pub span: Span,
 }
 
 #[derive(Debug, Clone)]
 pub struct FnSig {
-	pub name: String,
+	pub name: Symbol,
 	pub params: Vec<Param>,
 	pub ret_type: Option<TypeAnn>,
 	pub span: Span,
@@ -105,8 +105,8 @@ pub struct FnSig {
 
 #[derive(Debug, Clone)]
 pub struct ImplBlock {
-	pub trait_name: String,
-	pub target_type: String,
+	pub trait_name: Symbol,
+	pub target_type: Symbol,
 	pub methods: Vec<FnDecl>,
 	pub span: Span,
 }
@@ -130,7 +130,7 @@ pub struct Stmt {
 pub enum StmtKind {
 	VarDecl {
 		is_final: bool,
-		name: String,
+		name: Symbol,
 		type_ann: Option<TypeAnn>,
 		init: ExprId,
 	},
@@ -144,7 +144,7 @@ pub enum StmtKind {
 		body: Block,
 	},
 	For {
-		binding: String,
+		binding: Symbol,
 		iter: ExprId,
 		body: Block,
 	},
@@ -178,7 +178,7 @@ pub enum ExprKind {
 	Float(f64),
 	Bool(bool),
 	Str(String),
-	Ident(String),
+	Ident(Symbol),
 	List(Vec<ExprId>),
 
 	Unary {
@@ -198,12 +198,12 @@ pub enum ExprKind {
 	},
 	MethodCall {
 		receiver: ExprId,
-		method: String,
+		method: Symbol,
 		args: Vec<ExprId>,
 	},
 	FieldAccess {
 		object: ExprId,
-		field: String,
+		field: Symbol,
 	},
 	Index {
 		object: ExprId,
@@ -211,12 +211,12 @@ pub enum ExprKind {
 	},
 
 	StructInit {
-		name: String,
+		name: Symbol,
 		fields: Vec<FieldInit>,
 	},
 	EnumInit {
-		enum_name: String,
-		variant: String,
+		enum_name: Symbol,
+		variant: Symbol,
 		payload: EnumInitPayload,
 	},
 
@@ -260,7 +260,7 @@ pub enum BinaryOp {
 
 #[derive(Debug, Clone)]
 pub struct FieldInit {
-	pub name: String,
+	pub name: Symbol,
 	pub value: ExprId,
 	pub span: Span,
 }
@@ -294,14 +294,14 @@ pub enum PatternKind {
 	Float(f64),
 	Bool(bool),
 	Str(String),
-	Ident(String),
+	Ident(Symbol),
 	Struct {
-		name: String,
+		name: Symbol,
 		fields: Vec<FieldPattern>,
 	},
 	Enum {
-		enum_name: String,
-		variant: String,
+		enum_name: Symbol,
+		variant: Symbol,
 		payload: EnumPatternPayload,
 	},
 	Error,
@@ -309,7 +309,7 @@ pub enum PatternKind {
 
 #[derive(Debug, Clone)]
 pub struct FieldPattern {
-	pub name: String,
+	pub name: Symbol,
 	pub pattern: Option<PatternId>,
 	pub span: Span,
 }

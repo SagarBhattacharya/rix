@@ -1,27 +1,27 @@
 use std::collections::HashSet;
 use rix_abi::{BuiltinFn, IntrinsicMethod};
 
-use crate::frontend::ast::{BinaryOp, ExprId, ExprKind, Span, UnaryOp};
-use crate::frontend::semantic::check::stmt::is_assignable;
+use crate::frontend::ast::{BinaryOp, ExprId, ExprKind, Span, Symbol, UnaryOp};
 use crate::frontend::semantic::check::{CheckCtx, LocalBinding};
-use crate::frontend::semantic::tables::{Callee, RixType, SemaError, VarAccess};
+use crate::frontend::semantic::tables::{Callee, SemaError, VarAccess};
+use crate::frontend::semantic::types::{TypeId, TypeKind};
 
 impl CheckCtx<'_> {
-	pub(super) fn check_expr(&mut self, expr_id: ExprId) -> RixType {
+	pub(super) fn check_expr(&mut self, expr_id: ExprId) -> TypeId {
 		let ty = self.eval_expr(expr_id);
-		self.resolved.set_type(expr_id, ty.clone());
+		self.resolved.set_type(expr_id, ty);
 		ty
 	}
 
-	fn eval_expr(&mut self, expr_id: ExprId) -> RixType {
+	fn eval_expr(&mut self, expr_id: ExprId) -> TypeId {
 		let expr = &self.ast[expr_id];
 		match &expr.kind {
-			ExprKind::Int(_) => RixType::Int,
-			ExprKind::Float(_) => RixType::Float,
-			ExprKind::Bool(_) => RixType::Bool,
-			ExprKind::Str(_) => RixType::Str,
+			ExprKind::Int(_) => TypeId::INT,
+			ExprKind::Float(_) => TypeId::FLOAT,
+			ExprKind::Bool(_) => TypeId::BOOL,
+			ExprKind::Str(_) => TypeId::STR,
 
-			ExprKind::Ident(name) => match self.resolve(name).cloned() {
+			ExprKind::Ident(name) => match self.resolve(*name) {
 				Some(LocalBinding::Immutable { ty, .. }) => {
 					self.record_ident_access(expr_id, VarAccess::Immutable);
 					ty
@@ -30,13 +30,13 @@ impl CheckCtx<'_> {
 					self.record_ident_access(expr_id, VarAccess::Mutable);
 					ty
 				}
-				Some(LocalBinding::Poisoned) => RixType::Unknown,
+				Some(LocalBinding::Poisoned) => TypeId::UNKNOWN,
 				None => {
 					self.errors.push(SemaError::new(
-						format!("undefined variable `{name}`"),
+						format!("undefined variable `{}`", self.sym_name(*name)),
 						expr.span,
 					));
-					RixType::Unknown
+					TypeId::UNKNOWN
 				}
 			},
 
@@ -44,22 +44,22 @@ impl CheckCtx<'_> {
 				let inner_ty = self.check_expr(*inner);
 				match op {
 					UnaryOp::Neg => {
-						if !matches!(inner_ty, RixType::Int | RixType::Float | RixType::Unknown) {
+						if !matches!(inner_ty, TypeId::INT | TypeId::FLOAT | TypeId::UNKNOWN) {
 							self.errors.push(SemaError::new(
-								format!("cannot apply unary `-` to `{inner_ty:?}`"),
+								format!("cannot apply unary `-` to `{}`", self.ty_name(inner_ty)),
 								expr.span,
 							));
 						}
 						inner_ty
 					}
 					UnaryOp::Not => {
-						if !matches!(inner_ty, RixType::Bool | RixType::Unknown) {
+						if !matches!(inner_ty, TypeId::BOOL | TypeId::UNKNOWN) {
 							self.errors.push(SemaError::new(
-								format!("cannot apply unary `!` to `{inner_ty:?}`"),
+								format!("cannot apply unary `!` to `{}`", self.ty_name(inner_ty)),
 								expr.span,
 							));
 						}
-						RixType::Bool
+						TypeId::BOOL
 					}
 					UnaryOp::Move => inner_ty,
 				}
@@ -70,23 +70,23 @@ impl CheckCtx<'_> {
 				let rhs_ty = self.check_expr(*rhs);
 				match op {
 					BinaryOp::Add => {
-						if lhs_ty == RixType::Str || rhs_ty == RixType::Str {
-							RixType::Str
-						} else if lhs_ty == RixType::Int && rhs_ty == RixType::Int {
-							RixType::Int
-						} else if lhs_ty == RixType::Float && rhs_ty == RixType::Float {
-							RixType::Float
+						if lhs_ty == TypeId::STR || rhs_ty == TypeId::STR {
+							TypeId::STR
+						} else if lhs_ty == TypeId::INT && rhs_ty == TypeId::INT {
+							TypeId::INT
+						} else if lhs_ty == TypeId::FLOAT && rhs_ty == TypeId::FLOAT {
+							TypeId::FLOAT
 						} else {
-							RixType::Unknown
+							TypeId::UNKNOWN
 						}
 					}
 					BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
-						if lhs_ty == RixType::Int && rhs_ty == RixType::Int {
-							RixType::Int
-						} else if lhs_ty == RixType::Float && rhs_ty == RixType::Float {
-							RixType::Float
+						if lhs_ty == TypeId::INT && rhs_ty == TypeId::INT {
+							TypeId::INT
+						} else if lhs_ty == TypeId::FLOAT && rhs_ty == TypeId::FLOAT {
+							TypeId::FLOAT
 						} else {
-							RixType::Unknown
+							TypeId::UNKNOWN
 						}
 					}
 					BinaryOp::Eq
@@ -94,17 +94,17 @@ impl CheckCtx<'_> {
 					| BinaryOp::Lt
 					| BinaryOp::Lte
 					| BinaryOp::Gt
-					| BinaryOp::Gte => RixType::Bool,
+					| BinaryOp::Gte => TypeId::BOOL,
 					BinaryOp::And | BinaryOp::Or => {
-						for (operand, ty) in [(*lhs, &lhs_ty), (*rhs, &rhs_ty)] {
-							if *ty != RixType::Bool && *ty != RixType::Unknown {
+						for (operand, ty) in [(*lhs, lhs_ty), (*rhs, rhs_ty)] {
+							if ty != TypeId::BOOL && ty != TypeId::UNKNOWN {
 								self.errors.push(SemaError::new(
-									format!("logical operator expects `Bool`, found `{ty:?}`"),
+									format!("logical operator expects `Bool`, found `{}`", self.ty_name(ty)),
 									self.ast[operand].span,
 								));
 							}
 						}
-						RixType::Bool
+						TypeId::BOOL
 					}
 				}
 			}
@@ -119,9 +119,9 @@ impl CheckCtx<'_> {
 				else_branch,
 			} => {
 				let cond_ty = self.check_expr(*cond);
-				if cond_ty != RixType::Bool && cond_ty != RixType::Unknown {
+				if cond_ty != TypeId::BOOL && cond_ty != TypeId::UNKNOWN {
 					self.errors.push(SemaError::new(
-						format!("`if` condition must be `Bool`, found `{cond_ty:?}`"),
+						format!("`if` condition must be `Bool`, found `{}`", self.ty_name(cond_ty)),
 						self.ast[*cond].span,
 					));
 				}
@@ -132,45 +132,44 @@ impl CheckCtx<'_> {
 						if then_ty == else_ty {
 							then_ty
 						} else {
-							RixType::Unknown
+							TypeId::UNKNOWN
 						}
 					}
-					None => RixType::Unit,
+					None => TypeId::UNIT,
 				}
 			}
 
-			ExprKind::StructInit { name, fields } => self.check_struct_init(expr.span, name, fields),
+			ExprKind::StructInit { name, fields } => self.check_struct_init(expr.span, *name, fields),
 
 			ExprKind::FieldAccess { object, field } => {
 				let obj_ty = self.check_expr(*object);
-				if let RixType::Struct(type_id) = obj_ty {
+				if let TypeKind::Struct(type_id) = self.resolved.types.kind(obj_ty) {
 					let struct_info = self
 						.resolved
 						.struct_defs
 						.values()
-						.find(|s| s.type_id == type_id)
-						.cloned();
+						.find(|s| s.type_id == type_id);
 					if let Some(info) = struct_info {
 						return match info.fields.get(field) {
-							Some(field_ty) => field_ty.clone(),
+							Some(&field_ty) => field_ty,
 							None => {
 								self.errors.push(SemaError::new(
-									format!("no field `{field}` on struct"),
+									format!("no field `{}` on struct", self.sym_name(*field)),
 									expr.span,
 								));
-								RixType::Unknown
+								TypeId::UNKNOWN
 							}
 						};
 					}
 				}
-				RixType::Unknown
+				TypeId::UNKNOWN
 			}
 
 			ExprKind::EnumInit {
 				enum_name,
 				variant,
 				payload,
-			} => self.check_enum_init(expr.span, enum_name, variant, payload),
+			} => self.check_enum_init(expr.span, *enum_name, *variant, payload),
 
 			ExprKind::Match { scrutinee, arms } => self.check_match(expr_id, *scrutinee, arms),
 
@@ -182,7 +181,7 @@ impl CheckCtx<'_> {
 				receiver,
 				method,
 				args,
-			} => self.check_method_call(expr_id, *receiver, method, args),
+			} => self.check_method_call(expr_id, *receiver, *method, args),
 
 			ExprKind::Try(inner) => {
 				self.check_expr(*inner);
@@ -190,47 +189,46 @@ impl CheckCtx<'_> {
 					"`?` try operator is not yet supported",
 					expr.span,
 				));
-				RixType::Unknown
+				TypeId::UNKNOWN
 			}
 
-			ExprKind::Error => RixType::Unknown,
+			ExprKind::Error => TypeId::UNKNOWN,
 		}
 	}
 
-	fn check_list_literal(&mut self, items: &[ExprId]) -> RixType {
-		let mut elem_ty: Option<RixType> = None;
+	fn check_list_literal(&mut self, items: &[ExprId]) -> TypeId {
+		let mut elem_ty: Option<TypeId> = None;
 		for &item_id in items {
 			let ty = self.check_expr(item_id);
 			elem_ty = Some(match elem_ty {
-				None => ty,
-				Some(RixType::Unknown) => ty,
-				Some(prev) if is_assignable(&prev, &ty) => prev,
-				Some(_) => RixType::Unknown,
+				None | Some(TypeId::UNKNOWN) => ty,
+				Some(prev) if self.resolved.types.is_assignable(prev, ty) => prev,
+				Some(_) => TypeId::UNKNOWN,
 			});
 		}
-		RixType::List(Box::new(elem_ty.unwrap_or(RixType::Unknown)))
+		self.resolved.types.intern_list(elem_ty.unwrap_or(TypeId::UNKNOWN))
 	}
 
-	pub(super) fn check_index(&mut self, span: Span, object: ExprId, index: ExprId) -> RixType {
+	pub(super) fn check_index(&mut self, span: Span, object: ExprId, index: ExprId) -> TypeId {
 		let obj_ty = self.check_expr(object);
 		let idx_ty = self.check_expr(index);
 
-		if idx_ty != RixType::Int && idx_ty != RixType::Unknown {
+		if idx_ty != TypeId::INT && idx_ty != TypeId::UNKNOWN {
 			self.errors.push(SemaError::new(
-				format!("list index must be `Int`, found `{idx_ty:?}`"),
+				format!("list index must be `Int`, found `{}`", self.ty_name(idx_ty)),
 				self.ast[index].span,
 			));
 		}
 
-		match obj_ty {
-			RixType::List(elem_ty) => *elem_ty,
-			RixType::Unknown => RixType::Unknown,
-			other => {
+		match self.resolved.types.kind(obj_ty) {
+			TypeKind::List(elem_ty) => elem_ty,
+			TypeKind::Unknown => TypeId::UNKNOWN,
+			_ => {
 				self.errors.push(SemaError::new(
-					format!("cannot index into value of type `{other:?}`"),
+					format!("cannot index into value of type `{}`", self.ty_name(obj_ty)),
 					span,
 				));
-				RixType::Unknown
+				TypeId::UNKNOWN
 			}
 		}
 	}
@@ -239,30 +237,31 @@ impl CheckCtx<'_> {
 		&mut self,
 		call_id: ExprId,
 		receiver: ExprId,
-		method: &str,
+		method: Symbol,
 		args: &[ExprId],
-	) -> RixType {
+	) -> TypeId {
 		let call_span = self.ast[call_id].span;
 		let recv_ty = self.check_expr(receiver);
-		let arg_types: Vec<RixType> = args.iter().map(|&arg| self.check_expr(arg)).collect();
+		let arg_types: Vec<TypeId> = args.iter().map(|&arg| self.check_expr(arg)).collect();
+		let method_name = self.sym_name(method);
 
-		let elem_ty = match &recv_ty {
-			RixType::List(inner) => Some((**inner).clone()),
-			RixType::Unknown if matches!(method, "len" | "push" | "pop") => Some(RixType::Unknown),
+		let elem_ty = match self.resolved.types.kind(recv_ty) {
+			TypeKind::List(inner) => Some(inner),
+			TypeKind::Unknown if matches!(method_name, "len" | "push" | "pop") => Some(TypeId::UNKNOWN),
 			_ => None,
 		};
 
 		if let Some(elem_ty) = elem_ty {
-			let (intrinsic, ret_ty) = match method {
-				"len" => (IntrinsicMethod::ListLen, RixType::Int),
-				"push" => (IntrinsicMethod::ListPush, RixType::Unit),
-				"pop" => (IntrinsicMethod::ListPop, elem_ty.clone()),
+			let (intrinsic, ret_ty) = match method_name {
+				"len" => (IntrinsicMethod::ListLen, TypeId::INT),
+				"push" => (IntrinsicMethod::ListPush, TypeId::UNIT),
+				"pop" => (IntrinsicMethod::ListPop, elem_ty),
 				_ => {
 					self.errors.push(SemaError::new(
-						format!("no method `{method}` found for `List`"),
+						format!("no method `{method_name}` found for `List`"),
 						call_span,
 					));
-					return RixType::Unknown;
+					return TypeId::UNKNOWN;
 				}
 			};
 
@@ -271,16 +270,17 @@ impl CheckCtx<'_> {
 			if args.len() != expected_args {
 				self.errors.push(SemaError::new(
 					format!(
-						"method `List.{method}` expects {expected_args} argument(s), found {}",
+						"method `List.{method_name}` expects {expected_args} argument(s), found {}",
 						args.len()
 					),
 					call_span,
 				));
-			} else if method == "push" && !is_assignable(&elem_ty, &arg_types[0]) {
+			} else if method_name == "push" && !self.resolved.types.is_assignable(elem_ty, arg_types[0]) {
 				self.errors.push(SemaError::new(
 					format!(
-						"mismatched argument for `List.push`: expected `{elem_ty:?}`, found `{:?}`",
-						arg_types[0]
+						"mismatched argument for `List.push`: expected `{}`, found `{}`",
+						self.ty_name(elem_ty),
+						self.ty_name(arg_types[0])
 					),
 					self.ast[args[0]].span,
 				));
@@ -291,16 +291,19 @@ impl CheckCtx<'_> {
 		}
 
 		self.errors.push(SemaError::new(
-			format!("method calls on `{recv_ty:?}` are not yet supported (planned in Slice 6)"),
+			format!(
+				"method calls on `{}` are not yet supported (planned in Slice 6)",
+				self.ty_name(recv_ty)
+			),
 			call_span,
 		));
-		RixType::Unknown
+		TypeId::UNKNOWN
 	}
 
-	fn check_call(&mut self, call_id: ExprId, callee_id: ExprId, args: &[ExprId]) -> RixType {
+	fn check_call(&mut self, call_id: ExprId, callee_id: ExprId, args: &[ExprId]) -> TypeId {
 		let call_span = self.ast[call_id].span;
 		let callee = &self.ast[callee_id];
-		let ExprKind::Ident(fn_name) = &callee.kind else {
+		let ExprKind::Ident(fn_sym) = &callee.kind else {
 			self.check_expr(callee_id);
 			for &arg in args {
 				self.check_expr(arg);
@@ -309,10 +312,12 @@ impl CheckCtx<'_> {
 				"indirect function calls are not supported",
 				callee.span,
 			));
-			return RixType::Unknown;
+			return TypeId::UNKNOWN;
 		};
 
-		let arg_types: Vec<RixType> = args.iter().map(|&arg| self.check_expr(arg)).collect();
+		let fn_sym = *fn_sym;
+		let fn_name = self.sym_name(fn_sym);
+		let arg_types: Vec<TypeId> = args.iter().map(|&arg| self.check_expr(arg)).collect();
 
 		if let Some(builtin) = BuiltinFn::from_name(fn_name) {
 			if args.len() != builtin.arity() {
@@ -326,15 +331,15 @@ impl CheckCtx<'_> {
 				));
 			}
 			self.resolved.call_targets[call_id.index()] = Some(Callee::Builtin(builtin));
-			return RixType::Unit;
+			return TypeId::UNIT;
 		}
 
-		let Some(sig) = self.resolved.fn_sigs.get(fn_name).cloned() else {
+		let Some(sig) = self.resolved.fn_sigs.get(&fn_sym).cloned() else {
 			self.errors.push(SemaError::new(
 				format!("undefined function `{fn_name}`"),
 				callee.span,
 			));
-			return RixType::Unknown;
+			return TypeId::UNKNOWN;
 		};
 
 		if args.len() != sig.params.len() {
@@ -350,58 +355,65 @@ impl CheckCtx<'_> {
 			));
 		}
 
-		for ((&arg_id, actual), expected) in args.iter().zip(&arg_types).zip(&sig.params) {
-			if !is_assignable(expected, actual) {
+		for ((&arg_id, &actual), &expected) in args.iter().zip(&arg_types).zip(&sig.params) {
+			if !self.resolved.types.is_assignable(expected, actual) {
 				self.errors.push(SemaError::new(
-					format!("mismatched argument type: expected `{expected:?}`, found `{actual:?}`"),
+					format!(
+						"mismatched argument type: expected `{}`, found `{}`",
+						self.ty_name(expected),
+						self.ty_name(actual)
+					),
 					self.ast[arg_id].span,
 				));
 			}
 		}
 
-		self.resolved.call_targets[call_id.index()] = Some(Callee::User(fn_name.clone()));
+		self.resolved.call_targets[call_id.index()] = Some(Callee::User(fn_sym));
 		sig.ret_type
 	}
 
 	fn check_struct_init(
 		&mut self,
 		span: Span,
-		name: &str,
+		name: Symbol,
 		fields: &[crate::frontend::ast::FieldInit],
-	) -> RixType {
-		let Some(info) = self.resolved.struct_defs.get(name).cloned() else {
+	) -> TypeId {
+		let struct_name = self.sym_name(name);
+		let Some(info) = self.resolved.struct_defs.get(&name).cloned() else {
 			for f in fields {
 				self.check_expr(f.value);
 			}
 			self.errors.push(SemaError::new(
-				format!("undefined struct `{name}`"),
+				format!("undefined struct `{struct_name}`"),
 				span,
 			));
-			return RixType::Unknown;
+			return TypeId::UNKNOWN;
 		};
 
 		let mut seen = HashSet::with_capacity(fields.len());
 		for f in fields {
 			let val_ty = self.check_expr(f.value);
-			let Some(expected_ty) = info.fields.get(&f.name) else {
+			let field_name = self.sym_name(f.name);
+			let Some(&expected_ty) = info.fields.get(&f.name) else {
 				self.errors.push(SemaError::new(
-					format!("struct `{name}` has no field `{}`", f.name),
+					format!("struct `{struct_name}` has no field `{field_name}`"),
 					f.span,
 				));
 				continue;
 			};
-			if !seen.insert(f.name.clone()) {
+			if !seen.insert(f.name) {
 				self.errors.push(SemaError::new(
-					format!("field `{}` specified more than once", f.name),
+					format!("field `{field_name}` specified more than once"),
 					f.span,
 				));
 				continue;
 			}
-			if !is_assignable(expected_ty, &val_ty) {
+			if !self.resolved.types.is_assignable(expected_ty, val_ty) {
 				self.errors.push(SemaError::new(
 					format!(
-						"mismatched type for field `{}`: expected `{expected_ty:?}`, found `{val_ty:?}`",
-						f.name
+						"mismatched type for field `{field_name}`: expected `{}`, found `{}`",
+						self.ty_name(expected_ty),
+						self.ty_name(val_ty)
 					),
 					self.ast[f.value].span,
 				));
@@ -412,15 +424,18 @@ impl CheckCtx<'_> {
 			.fields
 			.keys()
 			.filter(|k| !seen.contains(*k))
-			.map(String::as_str)
+			.map(|&k| self.sym_name(k))
 			.collect();
 		if !missing.is_empty() {
 			self.errors.push(SemaError::new(
-				format!("missing field(s) in `{name}` initializer: {}", missing.join(", ")),
+				format!(
+					"missing field(s) in `{struct_name}` initializer: {}",
+					missing.join(", ")
+				),
 				span,
 			));
 		}
 
-		RixType::Struct(info.type_id)
+		self.resolved.types.intern_struct(info.type_id, name)
 	}
 }

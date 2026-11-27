@@ -45,8 +45,8 @@ fn parses_delimited_lists_and_nested_type_annotations() {
 	let mut parser = Parser::from_source("Map[Str, List[Int]]", &mut ast, &mut diag);
 	let ty = parser.parse_type_ann().expect("expected valid type annotation");
 	assert!(!diag.has_errors());
-	assert_eq!(ty.name, "Map");
+	assert_eq!(ast.resolve(ty.name), "Map");
 	assert_eq!(ty.args.len(), 2);
-	assert_eq!(ty.args[1].name, "List");
-	assert_eq!(ty.args[1].args[0].name, "Int");
+	assert_eq!(ast.resolve(ty.args[1].name), "List");
+	assert_eq!(ast.resolve(ty.args[1].args[0].name), "Int");
 }

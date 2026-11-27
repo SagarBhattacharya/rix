@@ -10,14 +10,14 @@ impl RixProcedureBuilder<'_> {
 			StmtKind::VarDecl { is_final, name, init, .. } => {
 				let init_val = self.lower_expr(*init);
 				if *is_final {
-					self.scopes.bind_immutable(name.clone(), init_val);
+					self.scopes.bind_immutable(*name, init_val);
 				} else {
 					let slot = self.ids.next_slot();
 					self.emit(RixInstr::SlotStore {
 						slot,
 						val: init_val,
 					});
-					self.scopes.bind_mutable(name.clone(), slot);
+					self.scopes.bind_mutable(*name, slot);
 				}
 			}
 
@@ -53,7 +53,7 @@ impl RixProcedureBuilder<'_> {
 				binding,
 				iter,
 				body,
-			} => self.lower_for(binding, *iter, body),
+			} => self.lower_for(*binding, *iter, body),
 
 			StmtKind::Error => {
 				unreachable!("rejected during semantic analysis")

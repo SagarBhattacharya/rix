@@ -3,13 +3,14 @@ mod expr;
 mod patt;
 
 use std::collections::HashMap;
-use crate::frontend::ast::{AstRepo, ItemKind, Param, Program, Span, TypeAnn};
-use crate::frontend::semantic::tables::{ResolvedModule, RixType, SemaError, VarAccess};
+use crate::frontend::ast::{AstRepo, ItemKind, Param, Program, Span, Symbol, TypeAnn};
+use crate::frontend::semantic::tables::{ResolvedModule, SemaError, VarAccess};
+use crate::frontend::semantic::types::TypeId;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub(super) enum LocalBinding {
-	Immutable { ty: RixType, span: Span },
-	Mutable { ty: RixType, span: Span },
+	Immutable { ty: TypeId, span: Span },
+	Mutable { ty: TypeId, span: Span },
 	Poisoned,
 }
 
@@ -17,7 +18,7 @@ pub(super) struct CheckCtx<'a> {
 	pub ast: &'a AstRepo,
 	pub resolved: &'a mut ResolvedModule,
 	pub errors: &'a mut Vec<SemaError>,
-	scopes: Vec<HashMap<String, LocalBinding>>,
+	scopes: Vec<HashMap<Symbol, LocalBinding>>,
 	pub loop_depth: usize,
 }
 
@@ -45,44 +46,54 @@ impl<'a> CheckCtx<'a> {
 		self.scopes.pop();
 	}
 
-	pub fn current_binding(&self, name: &str) -> Option<&LocalBinding> {
-		self.scopes.last().and_then(|frame| frame.get(name))
+	pub fn current_binding(&self, name: Symbol) -> Option<LocalBinding> {
+		self.scopes.last().and_then(|frame| frame.get(&name)).copied()
 	}
 
-	pub fn bind(&mut self, name: String, binding: LocalBinding) {
+	pub fn bind(&mut self, name: Symbol, binding: LocalBinding) {
 		if let Some(frame) = self.scopes.last_mut() {
 			frame.insert(name, binding);
 		}
 	}
 
-	pub fn resolve(&self, name: &str) -> Option<&LocalBinding> {
+	pub fn resolve(&self, name: Symbol) -> Option<LocalBinding> {
 		self.scopes
 			.iter()
 			.rev()
-			.find_map(|frame| frame.get(name))
+			.find_map(|frame| frame.get(&name).copied())
 	}
 
-	pub fn resolve_type_ann(&mut self, ann: &TypeAnn) -> RixType {
-		match ann.name.as_str() {
+	#[inline]
+	pub fn sym_name(&self, sym: Symbol) -> &'a str {
+		self.ast.resolve(sym)
+	}
+
+	#[inline]
+	pub fn ty_name(&self, id: TypeId) -> String {
+		self.resolved.types.display(id, self.ast)
+	}
+
+	pub fn resolve_type_ann(&mut self, ann: &TypeAnn) -> TypeId {
+		match self.sym_name(ann.name) {
 			"Int" => {
 				self.reject_type_args(ann);
-				RixType::Int
+				TypeId::INT
 			}
 			"Float" => {
 				self.reject_type_args(ann);
-				RixType::Float
+				TypeId::FLOAT
 			}
 			"Bool" => {
 				self.reject_type_args(ann);
-				RixType::Bool
+				TypeId::BOOL
 			}
 			"Str" => {
 				self.reject_type_args(ann);
-				RixType::Str
+				TypeId::STR
 			}
 			"Unit" => {
 				self.reject_type_args(ann);
-				RixType::Unit
+				TypeId::UNIT
 			}
 			"List" => {
 				if ann.args.len() != 1 {
@@ -90,26 +101,26 @@ impl<'a> CheckCtx<'a> {
 						format!("`List` expects 1 type argument, found {}", ann.args.len()),
 						ann.span,
 					));
-					return RixType::List(Box::new(RixType::Unknown));
+					return self.resolved.types.intern_list(TypeId::UNKNOWN);
 				}
 				let inner = self.resolve_type_ann(&ann.args[0]);
-				RixType::List(Box::new(inner))
+				self.resolved.types.intern_list(inner)
 			}
 			other => {
-				if let Some(info) = self.resolved.struct_defs.get(other) {
+				if let Some(info) = self.resolved.struct_defs.get(&ann.name) {
 					let id = info.type_id;
 					self.reject_type_args(ann);
-					RixType::Struct(id)
-				} else if let Some(info) = self.resolved.enum_defs.get(other) {
+					self.resolved.types.intern_struct(id, ann.name)
+				} else if let Some(info) = self.resolved.enum_defs.get(&ann.name) {
 					let id = info.enum_id;
 					self.reject_type_args(ann);
-					RixType::Enum(id)
+					self.resolved.types.intern_enum(id, ann.name)
 				} else {
 					self.errors.push(SemaError::new(
 						format!("unknown type `{other}`"),
 						ann.span,
 					));
-					RixType::Unknown
+					TypeId::UNKNOWN
 				}
 			}
 		}
@@ -118,7 +129,7 @@ impl<'a> CheckCtx<'a> {
 	fn reject_type_args(&mut self, ann: &TypeAnn) {
 		if !ann.args.is_empty() {
 			self.errors.push(SemaError::new(
-				format!("type `{}` does not take type arguments", ann.name),
+				format!("type `{}` does not take type arguments", self.sym_name(ann.name)),
 				ann.span,
 			));
 		}
@@ -157,24 +168,24 @@ pub(in crate::frontend::semantic) fn check_program(
 				continue;
 			};
 
-			if let Some(prev) = ctx.current_binding(name) {
+			if let Some(prev) = ctx.current_binding(*name) {
 				let prev_span = match prev {
-					LocalBinding::Immutable { span, .. } | LocalBinding::Mutable { span, .. } => *span,
+					LocalBinding::Immutable { span, .. } | LocalBinding::Mutable { span, .. } => span,
 					LocalBinding::Poisoned => *span,
 				};
 				ctx.errors.push(SemaError::with_note(
-					format!("duplicate parameter `{name}`"),
+					format!("duplicate parameter `{}`", ctx.sym_name(*name)),
 					*span,
 					prev_span,
 					"first declared here",
 				));
-				ctx.bind(name.clone(), LocalBinding::Poisoned);
+				ctx.bind(*name, LocalBinding::Poisoned);
 				continue;
 			}
 
-			let ty = sig.params.get(idx).cloned().unwrap_or(RixType::Unknown);
+			let ty = sig.params.get(idx).copied().unwrap_or(TypeId::UNKNOWN);
 			ctx.bind(
-				name.clone(),
+				*name,
 				LocalBinding::Immutable { ty, span: *span },
 			);
 		}

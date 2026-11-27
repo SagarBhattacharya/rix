@@ -3,20 +3,8 @@ use rix_abi::{BuiltinFn, IntrinsicMethod};
 use std::collections::HashMap;
 
 use crate::backend::rix_ir::StructLayout;
-use crate::frontend::ast::{AstRepo, ExprId, Span, StmtId};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RixType {
-	Int,
-	Float,
-	Bool,
-	Str,
-	Unit,
-	List(Box<RixType>),
-	Struct(u32),
-	Enum(u16),
-	Unknown,
-}
+use crate::frontend::ast::{AstRepo, ExprId, Span, StmtId, Symbol};
+use crate::frontend::semantic::types::{TypeId, TypePool};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SemaError {
@@ -54,9 +42,9 @@ pub enum VarAccess {
 	Mutable,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Callee {
-	User(String),
+	User(Symbol),
 	Builtin(BuiltinFn),
 	Method(IntrinsicMethod),
 }
@@ -64,16 +52,16 @@ pub enum Callee {
 #[derive(Debug, Clone)]
 pub struct StructInfo {
 	pub type_id: u32,
-	pub fields: IndexMap<String, RixType>,
+	pub fields: IndexMap<Symbol, TypeId>,
 	pub span: Span,
 }
 
 #[derive(Debug, Clone)]
 pub enum VariantShape {
 	Unit,
-	Tuple(Vec<RixType>),
+	Tuple(Vec<TypeId>),
 	Struct {
-		fields: IndexMap<String, RixType>
+		fields: IndexMap<Symbol, TypeId>,
 	},
 }
 
@@ -87,26 +75,27 @@ pub struct VariantInfo {
 #[derive(Debug, Clone)]
 pub struct EnumInfo {
 	pub enum_id: u16,
-	pub variants: HashMap<String, VariantInfo>,
+	pub variants: HashMap<Symbol, VariantInfo>,
 	pub span: Span,
 }
 
 #[derive(Debug, Clone)]
 pub struct FnSigInfo {
-	pub params: Vec<RixType>,
-	pub ret_type: RixType,
+	pub params: Vec<TypeId>,
+	pub ret_type: TypeId,
 	pub span: Span,
 }
 
 #[derive(Debug, Clone)]
 pub struct ResolvedModule {
+	pub types: TypePool,
 	pub struct_layouts: Vec<StructLayout>,
-	pub struct_defs: HashMap<String, StructInfo>,
-	pub enum_defs: HashMap<String, EnumInfo>,
-	pub fn_sigs: HashMap<String, FnSigInfo>,
+	pub struct_defs: HashMap<Symbol, StructInfo>,
+	pub enum_defs: HashMap<Symbol, EnumInfo>,
+	pub fn_sigs: HashMap<Symbol, FnSigInfo>,
 
 	/// Indexed by `ExprId::index()`.
-	pub expr_types: Vec<RixType>,
+	pub expr_types: Vec<TypeId>,
 	/// Indexed by `ExprId::index()` for `ExprKind::Ident` reads/writes.
 	pub ident_access: Vec<Option<VarAccess>>,
 	/// Indexed by `StmtId::index()` for `StmtKind::VarDecl` bindings.
@@ -123,11 +112,12 @@ impl ResolvedModule {
 		let stmts = ast.stmt_count();
 
 		Self {
+			types: TypePool::new(),
 			struct_layouts: Vec::new(),
 			struct_defs: HashMap::new(),
 			enum_defs: HashMap::new(),
 			fn_sigs: HashMap::new(),
-			expr_types: vec![RixType::Unknown; exprs],
+			expr_types: vec![TypeId::UNKNOWN; exprs],
 			ident_access: vec![None; exprs],
 			decl_access: vec![None; stmts],
 			call_targets: vec![None; exprs],
@@ -136,12 +126,12 @@ impl ResolvedModule {
 	}
 
 	#[inline]
-	pub fn type_of(&self, id: ExprId) -> &RixType {
-		&self.expr_types[id.index()]
+	pub fn type_of(&self, id: ExprId) -> TypeId {
+		self.expr_types[id.index()]
 	}
 
 	#[inline]
-	pub fn set_type(&mut self, id: ExprId, ty: RixType) {
+	pub fn set_type(&mut self, id: ExprId, ty: TypeId) {
 		self.expr_types[id.index()] = ty;
 	}
 
