@@ -9,7 +9,7 @@ unsafe extern "C" {
 const STDOUT_FD: i32 = 1;
 const STDERR_FD: i32 = 2;
 
-pub(crate) fn write_bytes(fd: i32, mut bytes: &[u8]) {
+pub fn write_bytes(fd: i32, mut bytes: &[u8]) {
 	while !bytes.is_empty() {
 		let written = unsafe {
 			write(fd, bytes.as_ptr().cast::<c_void>(), bytes.len())
@@ -23,30 +23,30 @@ pub(crate) fn write_bytes(fd: i32, mut bytes: &[u8]) {
 }
 
 #[inline]
-pub(crate) fn write_stdout(s: &str) {
+pub fn write_stdout(s: &str) {
 	write_bytes(STDOUT_FD, s.as_bytes());
 }
 
 #[inline]
-pub(crate) fn writeln_stdout(s: &str) {
+pub fn writeln_stdout(s: &str) {
 	write_stdout(s);
 	write_bytes(STDOUT_FD, b"\n");
 }
 
-pub(crate) fn writeln_stdout_fmt(args: fmt::Arguments<'_>) {
+pub fn writeln_stdout_fmt(args: fmt::Arguments<'_>) {
 	let mut buf = StackWriter::<256>::new();
 	let _ = buf.write_fmt(args);
 	writeln_stdout(buf.as_str());
 }
 
-pub(crate) fn abort_with_msg(msg: &str) -> ! {
+pub fn abort_with_msg(msg: &str) -> ! {
 	write_bytes(STDERR_FD, b"rix runtime error: ");
 	write_bytes(STDERR_FD, msg.as_bytes());
 	write_bytes(STDERR_FD, b"\n");
 	unsafe { exit(1) }
 }
 
-pub(crate) fn abort_with_fmt(args: fmt::Arguments<'_>) -> ! {
+pub fn abort_with_fmt(args: fmt::Arguments<'_>) -> ! {
 	let mut buf = StackWriter::<256>::new();
 	let _ = buf.write_fmt(args);
 	abort_with_msg(buf.as_str())

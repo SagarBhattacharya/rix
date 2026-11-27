@@ -1,67 +1,54 @@
 use core::alloc::Layout;
 use rix_abi::{HeapHeader, HeapKind, Tagged};
-use crate::gc;
-use crate::panic::{abort_with_msg, abort_with_fmt};
 
+use crate::utils::gc;
+use crate::objects::heap::{expect_heap_obj, read_inline_slot, write_inline_slot};
+use crate::utils::panic::{abort_with_fmt, abort_with_msg};
+
+/// Heap layout for tagged enum variants:
+/// `[ HeapHeader | slot_0: Tagged | ... | slot_N: Tagged ]`
 #[repr(C)]
 pub struct RixEnum {
 	pub header: HeapHeader,
 }
 
 impl RixEnum {
+	/// Extracts the nominal enum type identifier from the upper 16 bits of `aux`.
 	#[inline]
 	pub const fn enum_id(&self) -> u16 {
 		(self.header.aux() >> 16) as u16
 	}
 
+	/// Extracts the payload slot count from the lower 16 bits of `aux`.
 	#[inline]
 	pub const fn slot_count(&self) -> usize {
 		(self.header.aux() & 0xFFFF) as usize
 	}
 
-	#[inline]
-	unsafe fn slot_ptr(&self, index: usize) -> *mut Tagged {
-		let base = (self as *const Self).cast::<u8>();
-		unsafe {
-			base
-				.add(HeapHeader::slot_offset(index))
-				.cast::<Tagged>()
-				.cast_mut()
-		}
-	}
-
+	/// Reads the [`Tagged`] payload value at `index`.
+	///
+	/// # Safety
+	/// `index` must be less than `self.slot_count()`.
 	#[inline]
 	pub unsafe fn get_slot(&self, index: usize) -> Tagged {
 		debug_assert!(index < self.slot_count());
-		unsafe { *self.slot_ptr(index) }
+		unsafe { read_inline_slot(self, index) }
 	}
 
+	/// Writes `val` into payload slot `index`.
+	///
+	/// # Safety
+	/// `index` must be less than `self.slot_count()`.
 	#[inline]
 	pub unsafe fn set_slot(&self, index: usize, val: Tagged) {
 		debug_assert!(index < self.slot_count());
-		unsafe { self.slot_ptr(index).write(val) };
+		unsafe { write_inline_slot(self, index, val) };
 	}
 }
 
-unsafe fn expect_enum(val: Tagged) -> &'static RixEnum {
-	if !val.is_ptr() {
-		abort_with_fmt(format_args!(
-			"type error: expected enum instance, found 0x{:x}",
-			val.0
-		));
-	}
-	let header = unsafe { *val.as_ptr::<HeapHeader>() };
-	if header.kind() != Some(HeapKind::Enum) {
-		abort_with_fmt(format_args!(
-			"type error: expected enum instance, found heap kind {}",
-			header.kind_raw()
-		));
-	}
-	unsafe { &*val.as_ptr::<RixEnum>() }
-}
-
+/// Allocates a new GC-traced enum instance initialized with [`Tagged::UNIT`] payload slots.
 #[unsafe(no_mangle)]
-pub extern "C" fn rix_enum_new(enum_id: i64, variant_idx: i64, slot_count: i64) -> Tagged {
+pub extern "C" fn __rix_rt_enum_new(enum_id: i64, variant_idx: i64, slot_count: i64) -> Tagged {
 	let Ok(enum_id) = u16::try_from(enum_id) else {
 		abort_with_msg("enum_id exceeds u16::MAX");
 	};
@@ -95,9 +82,10 @@ pub extern "C" fn rix_enum_new(enum_id: i64, variant_idx: i64, slot_count: i64) 
 	Tagged::from_ptr(raw)
 }
 
+/// Reads payload slot `slot_idx` from enum instance `val` with bounds validation.
 #[unsafe(no_mangle)]
-pub extern "C" fn rix_enum_slot_get(val: Tagged, slot_idx: i64) -> Tagged {
-	let inst = unsafe { expect_enum(val) };
+pub extern "C" fn __rix_rt_enum_slot_get(val: Tagged, slot_idx: i64) -> Tagged {
+	let inst = unsafe { expect_heap_obj::<RixEnum>(val, HeapKind::Enum, "enum instance") };
 	let Ok(idx) = usize::try_from(slot_idx) else {
 		abort_with_msg("negative enum slot index");
 	};
@@ -107,9 +95,10 @@ pub extern "C" fn rix_enum_slot_get(val: Tagged, slot_idx: i64) -> Tagged {
 	unsafe { inst.get_slot(idx) }
 }
 
+/// Writes `item` into payload slot `slot_idx` of enum instance `val` and returns `item`.
 #[unsafe(no_mangle)]
-pub extern "C" fn rix_enum_slot_set(val: Tagged, slot_idx: i64, item: Tagged) -> Tagged {
-	let inst = unsafe { expect_enum(val) };
+pub extern "C" fn __rix_rt_enum_slot_set(val: Tagged, slot_idx: i64, item: Tagged) -> Tagged {
+	let inst = unsafe { expect_heap_obj::<RixEnum>(val, HeapKind::Enum, "enum instance") };
 	let Ok(idx) = usize::try_from(slot_idx) else {
 		abort_with_msg("negative enum slot index");
 	};
@@ -120,9 +109,10 @@ pub extern "C" fn rix_enum_slot_set(val: Tagged, slot_idx: i64, item: Tagged) ->
 	item
 }
 
+/// Verifies that `val` matches `expected_enum_id` and returns its variant index as a tagged integer.
 #[unsafe(no_mangle)]
-pub extern "C" fn rix_enum_tag(val: Tagged, expected_enum_id: i64) -> Tagged {
-	let inst = unsafe { expect_enum(val) };
+pub extern "C" fn __rix_rt_enum_tag(val: Tagged, expected_enum_id: i64) -> Tagged {
+	let inst = unsafe { expect_heap_obj::<RixEnum>(val, HeapKind::Enum, "enum instance") };
 	let Ok(expected) = u16::try_from(expected_enum_id) else {
 		abort_with_msg("invalid expected enum_id");
 	};
