@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use indexmap::IndexMap;
-use rix_abi::RuntimeFn;
+use rix_abi::BuiltinFn;
 
 use crate::backend::rix_ir::StructLayout;
 use crate::frontend::ast::{
@@ -255,7 +255,7 @@ fn register_fn(
 	resolved: &mut ResolvedModule,
 	errors: &mut Vec<SemaError>,
 ) {
-	if RuntimeFn::from_builtin_name(&decl.name).is_some() {
+	if BuiltinFn::from_name(&decl.name).is_some() {
 		errors.push(SemaError::new(
 			format!("cannot redefine built-in function `{}`", decl.name),
 			decl.span,

@@ -121,15 +121,36 @@ impl CheckCtx<'_> {
 				self.loop_depth -= 1;
 			}
 
-			StmtKind::For { iter, body, .. } => {
-				self.check_expr(*iter);
-				self.errors.push(SemaError::new(
-					"`for` loops are not yet supported (planned in Slice 5)",
-					stmt.span,
-				));
+			StmtKind::For {
+				binding,
+				iter,
+				body,
+			} => {
+				let iter_ty = self.check_expr(*iter);
+				let elem_ty = match iter_ty {
+					RixType::List(elem) => *elem,
+					RixType::Unknown => RixType::Unknown,
+					other => {
+						self.errors.push(SemaError::new(
+							format!("cannot iterate over value of type `{other:?}`"),
+							self.ast[*iter].span,
+						));
+						RixType::Unknown
+					}
+				};
+
+				self.push_scope();
+				self.bind(
+					binding.clone(),
+					LocalBinding::Immutable {
+						ty: elem_ty,
+						span: stmt.span,
+					},
+				);
 				self.loop_depth += 1;
 				self.check_block(body);
 				self.loop_depth -= 1;
+				self.pop_scope();
 			}
 
 			StmtKind::Error => {}
@@ -180,12 +201,14 @@ impl CheckCtx<'_> {
 			}
 
 			ExprKind::Index { object, index } => {
-				self.check_expr(*object);
-				self.check_expr(*index);
-				self.errors.push(SemaError::new(
-					"index assignment is not yet supported (planned in Slice 5)",
-					target.span,
-				));
+				let elem_ty = self.check_index(target.span, *object, *index);
+				self.resolved.set_type(target_id, elem_ty.clone());
+				if !is_assignable(&elem_ty, &val_ty) {
+					self.errors.push(SemaError::new(
+						format!("cannot assign `{val_ty:?}` to list element of type `{elem_ty:?}`"),
+						self.ast[value_id].span,
+					));
+				}
 			}
 
 			_ => {
@@ -198,5 +221,9 @@ impl CheckCtx<'_> {
 
 #[inline]
 pub(super) fn is_assignable(expected: &RixType, actual: &RixType) -> bool {
-	*expected == RixType::Unknown || *actual == RixType::Unknown || expected == actual
+	match (expected, actual) {
+		(RixType::Unknown, _) | (_, RixType::Unknown) => true,
+		(RixType::List(e), RixType::List(a)) => is_assignable(e, a),
+		_ => expected == actual,
+	}
 }

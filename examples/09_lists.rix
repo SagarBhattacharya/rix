@@ -1,0 +1,55 @@
+struct ScoreEntry {
+	id: Int,
+	points: Int,
+}
+
+fn sum_filtered(nums: List[Int]) -> Int {
+	var total: Int = 0;
+	for n in nums {
+		if n < 0 {
+			continue;
+		}
+		if n > 100 {
+			break;
+		}
+		total += n;
+	}
+	total
+}
+
+fn main() -> Int {
+	// 1. List literal, indexing, and compound index assignment
+	var nums: List[Int] = [10, 20, 30];
+	nums[0] += 5; // [15, 20, 30]
+	nums[2] = 40; // [15, 20, 40]
+
+	// 2. Dynamic resizing via push & pop
+	nums.push(-5);
+	nums.push(25);
+	nums.push(999);
+	final popped: Int = nums.pop(); // removes 999
+	print("popped: $popped, len: ${nums.len()}");
+
+	// 3. For-loop with continue/break: 15 + 20 + 40 + 25 = 100
+	final filtered_sum: Int = sum_filtered(nums);
+	print("filtered_sum: $filtered_sum");
+
+	// 4. Empty list literal with type annotation + struct elements
+	var entries: List[ScoreEntry] = [];
+	entries.push(ScoreEntry { id: 1, points: 12 });
+	entries.push(ScoreEntry { id: 2, points: 18 });
+
+	var struct_total: Int = 0;
+	for entry in entries {
+		struct_total += entry.points;
+	}
+
+	// 5. Nested lists
+	final matrix: List[List[Int]] = [
+		[1, 2],
+		[3, 4],
+	];
+	final diag: Int = matrix[0][0] + matrix[1][1]; // 1 + 4 = 5
+
+	filtered_sum + struct_total + diag
+}

@@ -1,7 +1,7 @@
 use std::collections::HashSet;
-use rix_abi::RuntimeFn;
+use rix_abi::{BuiltinFn, IntrinsicMethod};
 
-use crate::frontend::ast::{BinaryOp, ExprId, ExprKind, UnaryOp};
+use crate::frontend::ast::{BinaryOp, ExprId, ExprKind, Span, UnaryOp};
 use crate::frontend::semantic::check::stmt::is_assignable;
 use crate::frontend::semantic::check::{CheckCtx, LocalBinding};
 use crate::frontend::semantic::tables::{Callee, RixType, SemaError, VarAccess};
@@ -174,38 +174,15 @@ impl CheckCtx<'_> {
 
 			ExprKind::Match { scrutinee, arms } => self.check_match(expr_id, *scrutinee, arms),
 
-			ExprKind::List(items) => {
-				for &item in items {
-					self.check_expr(item);
-				}
-				self.errors.push(SemaError::new(
-					"list literals are not yet supported (planned in Slice 5)",
-					expr.span,
-				));
-				RixType::Unknown
-			}
+			ExprKind::List(items) => self.check_list_literal(items),
 
-			ExprKind::Index { object, index } => {
-				self.check_expr(*object);
-				self.check_expr(*index);
-				self.errors.push(SemaError::new(
-					"indexing is not yet supported (planned in Slice 5)",
-					expr.span,
-				));
-				RixType::Unknown
-			}
+			ExprKind::Index { object, index } => self.check_index(expr.span, *object, *index),
 
-			ExprKind::MethodCall { receiver, args, .. } => {
-				self.check_expr(*receiver);
-				for &arg in args {
-					self.check_expr(arg);
-				}
-				self.errors.push(SemaError::new(
-					"method calls are not yet supported (planned in Slice 6)",
-					expr.span,
-				));
-				RixType::Unknown
-			}
+			ExprKind::MethodCall {
+				receiver,
+				method,
+				args,
+			} => self.check_method_call(expr_id, *receiver, method, args),
 
 			ExprKind::Try(inner) => {
 				self.check_expr(*inner);
@@ -218,6 +195,106 @@ impl CheckCtx<'_> {
 
 			ExprKind::Error => RixType::Unknown,
 		}
+	}
+
+	fn check_list_literal(&mut self, items: &[ExprId]) -> RixType {
+		let mut elem_ty: Option<RixType> = None;
+		for &item_id in items {
+			let ty = self.check_expr(item_id);
+			elem_ty = Some(match elem_ty {
+				None => ty,
+				Some(RixType::Unknown) => ty,
+				Some(prev) if is_assignable(&prev, &ty) => prev,
+				Some(_) => RixType::Unknown,
+			});
+		}
+		RixType::List(Box::new(elem_ty.unwrap_or(RixType::Unknown)))
+	}
+
+	pub(super) fn check_index(&mut self, span: Span, object: ExprId, index: ExprId) -> RixType {
+		let obj_ty = self.check_expr(object);
+		let idx_ty = self.check_expr(index);
+
+		if idx_ty != RixType::Int && idx_ty != RixType::Unknown {
+			self.errors.push(SemaError::new(
+				format!("list index must be `Int`, found `{idx_ty:?}`"),
+				self.ast[index].span,
+			));
+		}
+
+		match obj_ty {
+			RixType::List(elem_ty) => *elem_ty,
+			RixType::Unknown => RixType::Unknown,
+			other => {
+				self.errors.push(SemaError::new(
+					format!("cannot index into value of type `{other:?}`"),
+					span,
+				));
+				RixType::Unknown
+			}
+		}
+	}
+
+	fn check_method_call(
+		&mut self,
+		call_id: ExprId,
+		receiver: ExprId,
+		method: &str,
+		args: &[ExprId],
+	) -> RixType {
+		let call_span = self.ast[call_id].span;
+		let recv_ty = self.check_expr(receiver);
+		let arg_types: Vec<RixType> = args.iter().map(|&arg| self.check_expr(arg)).collect();
+
+		let elem_ty = match &recv_ty {
+			RixType::List(inner) => Some((**inner).clone()),
+			RixType::Unknown if matches!(method, "len" | "push" | "pop") => Some(RixType::Unknown),
+			_ => None,
+		};
+
+		if let Some(elem_ty) = elem_ty {
+			let (intrinsic, ret_ty) = match method {
+				"len" => (IntrinsicMethod::ListLen, RixType::Int),
+				"push" => (IntrinsicMethod::ListPush, RixType::Unit),
+				"pop" => (IntrinsicMethod::ListPop, elem_ty.clone()),
+				_ => {
+					self.errors.push(SemaError::new(
+						format!("no method `{method}` found for `List`"),
+						call_span,
+					));
+					return RixType::Unknown;
+				}
+			};
+
+			// `intrinsic.arity()` includes the implicit `self` receiver.
+			let expected_args = intrinsic.arity() - 1;
+			if args.len() != expected_args {
+				self.errors.push(SemaError::new(
+					format!(
+						"method `List.{method}` expects {expected_args} argument(s), found {}",
+						args.len()
+					),
+					call_span,
+				));
+			} else if method == "push" && !is_assignable(&elem_ty, &arg_types[0]) {
+				self.errors.push(SemaError::new(
+					format!(
+						"mismatched argument for `List.push`: expected `{elem_ty:?}`, found `{:?}`",
+						arg_types[0]
+					),
+					self.ast[args[0]].span,
+				));
+			}
+
+			self.resolved.call_targets[call_id.index()] = Some(Callee::Method(intrinsic));
+			return ret_ty;
+		}
+
+		self.errors.push(SemaError::new(
+			format!("method calls on `{recv_ty:?}` are not yet supported (planned in Slice 6)"),
+			call_span,
+		));
+		RixType::Unknown
 	}
 
 	fn check_call(&mut self, call_id: ExprId, callee_id: ExprId, args: &[ExprId]) -> RixType {
@@ -237,18 +314,18 @@ impl CheckCtx<'_> {
 
 		let arg_types: Vec<RixType> = args.iter().map(|&arg| self.check_expr(arg)).collect();
 
-		if let Some(rtfn) = RuntimeFn::from_builtin_name(fn_name) {
-			if args.len() != rtfn.arity() {
+		if let Some(builtin) = BuiltinFn::from_name(fn_name) {
+			if args.len() != builtin.arity() {
 				self.errors.push(SemaError::new(
 					format!(
 						"built-in `{fn_name}` expects {} argument(s), found {}",
-						rtfn.arity(),
+						builtin.arity(),
 						args.len()
 					),
 					call_span,
 				));
 			}
-			self.resolved.call_targets[call_id.index()] = Some(Callee::Builtin(rtfn));
+			self.resolved.call_targets[call_id.index()] = Some(Callee::Builtin(builtin));
 			return RixType::Unit;
 		}
 
@@ -288,7 +365,7 @@ impl CheckCtx<'_> {
 
 	fn check_struct_init(
 		&mut self,
-		span: crate::frontend::ast::Span,
+		span: Span,
 		name: &str,
 		fields: &[crate::frontend::ast::FieldInit],
 	) -> RixType {

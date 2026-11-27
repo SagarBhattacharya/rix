@@ -1,8 +1,11 @@
 use indexmap::IndexSet;
 use qbe::{Block, Cmp, DataDef, DataItem, Function, Instr, Linkage, Module, Type, Value};
-use rix_abi::{RuntimeFn, Tagged};
+use rix_abi::{InternalFn, RuntimeSymbol, Tagged};
 
-use crate::backend::rix_ir::{BlockId, IrBinOp, IrUnaryOp, RixBasicBlock, RixInstr, RixModule, RixPhi, RixProcedure, RixTerm, SlotId, StructLayout, ValueId};
+use crate::backend::rix_ir::{
+	BlockId, IrBinOp, IrUnaryOp, RixBasicBlock, RixInstr, RixModule, RixPhi, RixProcedure, RixTerm,
+	SlotId, StructLayout, ValueId,
+};
 
 #[must_use]
 pub fn emit_qbe(module: &RixModule) -> String {
@@ -192,7 +195,7 @@ impl<'a> QbeFnEmitter<'a> {
 				qbb.assign_instr(
 					val_reg(*dst),
 					Type::Long,
-					Instr::Call(RuntimeFn::StrNew.symbol().to_string(), args, None),
+					Instr::Call(InternalFn::StrNew.symbol().to_string(), args, None),
 				);
 			}
 			RixInstr::SlotLoad { dst, slot } => {
@@ -226,7 +229,7 @@ impl<'a> QbeFnEmitter<'a> {
 				qbb.assign_instr(
 					val_reg(*dst),
 					Type::Long,
-					Instr::Call(RuntimeFn::StructNew.symbol().to_string(), args, None),
+					Instr::Call(InternalFn::StructNew.symbol().to_string(), args, None),
 				);
 			}
 			RixInstr::FieldGet { dst, obj, field_str_idx } => {
@@ -239,7 +242,7 @@ impl<'a> QbeFnEmitter<'a> {
 				qbb.assign_instr(
 					val_reg(*dst),
 					Type::Long,
-					Instr::Call(RuntimeFn::FieldGet.symbol().to_string(), args, None),
+					Instr::Call(InternalFn::FieldGet.symbol().to_string(), args, None),
 				);
 			}
 			RixInstr::FieldSet { dst, obj, field_str_idx, val } => {
@@ -253,7 +256,7 @@ impl<'a> QbeFnEmitter<'a> {
 				qbb.assign_instr(
 					val_reg(*dst),
 					Type::Long,
-					Instr::Call(RuntimeFn::FieldSet.symbol().to_string(), args, None),
+					Instr::Call(InternalFn::FieldSet.symbol().to_string(), args, None),
 				);
 			}
 			RixInstr::EnumNew { dst, enum_id, variant_idx, slot_count } => {
@@ -265,7 +268,7 @@ impl<'a> QbeFnEmitter<'a> {
 				qbb.assign_instr(
 					val_reg(*dst),
 					Type::Long,
-					Instr::Call(RuntimeFn::EnumNew.symbol().to_string(), args, None),
+					Instr::Call(InternalFn::EnumNew.symbol().to_string(), args, None),
 				);
 			}
 			RixInstr::EnumSlotSet { dst, val, slot_idx, item } => {
@@ -277,7 +280,7 @@ impl<'a> QbeFnEmitter<'a> {
 				qbb.assign_instr(
 					val_reg(*dst),
 					Type::Long,
-					Instr::Call(RuntimeFn::EnumSlotSet.symbol().to_string(), args, None),
+					Instr::Call(InternalFn::EnumSlotSet.symbol().to_string(), args, None),
 				);
 			}
 			RixInstr::EnumSlotGet { dst, val, slot_idx } => {
@@ -288,7 +291,7 @@ impl<'a> QbeFnEmitter<'a> {
 				qbb.assign_instr(
 					val_reg(*dst),
 					Type::Long,
-					Instr::Call(RuntimeFn::EnumSlotGet.symbol().to_string(), args, None),
+					Instr::Call(InternalFn::EnumSlotGet.symbol().to_string(), args, None),
 				);
 			}
 			RixInstr::EnumTag { dst, val, enum_id } => {
@@ -299,7 +302,7 @@ impl<'a> QbeFnEmitter<'a> {
 				qbb.assign_instr(
 					val_reg(*dst),
 					Type::Long,
-					Instr::Call(RuntimeFn::EnumTag.symbol().to_string(), args, None),
+					Instr::Call(InternalFn::EnumTag.symbol().to_string(), args, None),
 				);
 			}
 		}
@@ -309,9 +312,10 @@ impl<'a> QbeFnEmitter<'a> {
 		&mut self,
 		qbb: &mut Block,
 		dst: ValueId,
-		func: RuntimeFn,
+		func: RuntimeSymbol,
 		args: &[ValueId],
 	) {
+		debug_assert_eq!(args.len(), func.arity());
 		let call_args = args.iter().map(|&v| (Type::Long, val_reg(v))).collect();
 		qbb.assign_instr(
 			val_reg(dst),

@@ -3,7 +3,7 @@ pub mod utils;
 pub mod display;
 
 use indexmap::IndexSet;
-use rix_abi::{RuntimeFn, Tagged};
+use rix_abi::{RuntimeSymbol, Tagged};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ValueId(pub u32);
@@ -74,7 +74,7 @@ pub enum RixInstr {
 	},
 	RuntimeCall {
 		dst: ValueId,
-		func: RuntimeFn,
+		func: RuntimeSymbol,
 		args: Vec<ValueId>,
 	},
 	StructNew {

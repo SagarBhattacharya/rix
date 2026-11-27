@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use rix_abi::{RuntimeFn, Tagged};
+use rix_abi::{InternalFn, Tagged};
 
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::{BlockId, IrBinOp, RixInstr, RixPhi, RixTerm, ValueId};
@@ -94,7 +94,7 @@ impl RixProcedureBuilder<'_> {
 			let trap_dst = self.ids.next_value();
 			self.emit(RixInstr::RuntimeCall {
 				dst: trap_dst,
-				func: RuntimeFn::Trap,
+				func: InternalFn::Trap.into(),
 				args: Vec::new(),
 			});
 		}

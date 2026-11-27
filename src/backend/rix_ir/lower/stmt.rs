@@ -49,7 +49,13 @@ impl RixProcedureBuilder<'_> {
 
 			StmtKind::While { cond, body } => self.lower_while(*cond, body),
 
-			StmtKind::For { .. } | StmtKind::Error => {
+			StmtKind::For {
+				binding,
+				iter,
+				body,
+			} => self.lower_for(binding, *iter, body),
+
+			StmtKind::Error => {
 				unreachable!("rejected during semantic analysis")
 			}
 		}

@@ -1,7 +1,7 @@
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
-use crate::backend::rix_ir::{RixPhi, RixTerm, ValueId};
+use crate::backend::rix_ir::{IrBinOp, RixInstr, RixPhi, RixTerm, ValueId};
 use crate::frontend::ast::{Block, ExprId};
-use rix_abi::Tagged;
+use rix_abi::{InternalFn, IntrinsicMethod, Tagged};
 
 impl RixProcedureBuilder<'_> {
 	pub(super) fn lower_if(
@@ -115,6 +115,104 @@ impl RixProcedureBuilder<'_> {
 		}
 
 		self.loops.pop();
+		self.switch_to(exit_bb);
+	}
+
+	pub(super) fn lower_for(&mut self, binding: &str, iter: ExprId, body: &Block) {
+		let list_val = self.lower_expr(iter);
+		let idx_slot = self.ids.next_slot();
+		let zero = self.emit_const(Tagged::tag_int(0));
+		self.emit(RixInstr::SlotStore {
+			slot: idx_slot,
+			val: zero,
+		});
+
+		let cond_bb = self.new_block("for.cond");
+		let body_bb = self.new_block("for.body");
+		let step_bb = self.new_block("for.step");
+		let exit_bb = self.new_block("for.exit");
+		let (cond_id, body_id, step_id, exit_id) = (
+			cond_bb.id(),
+			body_bb.id(),
+			step_bb.id(),
+			exit_bb.id(),
+		);
+
+		self.seal_block(RixTerm::Jump(cond_id));
+
+		// for.cond: idx < list.len()
+		self.switch_to(cond_bb);
+		let cur_idx = self.ids.next_value();
+		self.emit(RixInstr::SlotLoad {
+			dst: cur_idx,
+			slot: idx_slot,
+		});
+		let len_val = self.ids.next_value();
+		self.emit(RixInstr::RuntimeCall {
+			dst: len_val,
+			func: IntrinsicMethod::ListLen.into(),
+			args: vec![list_val],
+		});
+		let has_next = self.ids.next_value();
+		self.emit(RixInstr::Binary {
+			dst: has_next,
+			op: IrBinOp::Lt,
+			lhs: cur_idx,
+			rhs: len_val,
+		});
+		self.seal_block(RixTerm::Branch {
+			cond: has_next,
+			then_bb: body_id,
+			else_bb: exit_id,
+		});
+
+		// for.body: final <binding> = list[idx]; <body...>
+		self.loops.push(step_id, exit_id);
+		self.switch_to(body_bb);
+
+		let body_idx = self.ids.next_value();
+		self.emit(RixInstr::SlotLoad {
+			dst: body_idx,
+			slot: idx_slot,
+		});
+		let item_val = self.ids.next_value();
+		self.emit(RixInstr::RuntimeCall {
+			dst: item_val,
+			func: InternalFn::ListGet.into(),
+			args: vec![list_val, body_idx],
+		});
+
+		self.scopes.push_scope();
+		self.scopes.bind_immutable(binding.to_string(), item_val);
+		self.lower_block(body);
+		self.scopes.pop_scope();
+
+		if !self.is_terminated() {
+			self.seal_block(RixTerm::Jump(step_id));
+		}
+		self.loops.pop();
+
+		// for.step: idx = idx + 1; jmp for.cond
+		self.switch_to(step_bb);
+		let step_idx = self.ids.next_value();
+		self.emit(RixInstr::SlotLoad {
+			dst: step_idx,
+			slot: idx_slot,
+		});
+		let one = self.emit_const(Tagged::tag_int(1));
+		let next_idx = self.ids.next_value();
+		self.emit(RixInstr::Binary {
+			dst: next_idx,
+			op: IrBinOp::Add,
+			lhs: step_idx,
+			rhs: one,
+		});
+		self.emit(RixInstr::SlotStore {
+			slot: idx_slot,
+			val: next_idx,
+		});
+		self.seal_block(RixTerm::Jump(cond_id));
+
 		self.switch_to(exit_bb);
 	}
 }

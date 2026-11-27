@@ -1,4 +1,4 @@
-use rix_abi::{RuntimeFn, Tagged};
+use rix_abi::{InternalFn, IntrinsicMethod, Tagged};
 
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::utils::Binding;
@@ -64,7 +64,7 @@ impl RixProcedureBuilder<'_> {
 					} else {
 						self.emit(RixInstr::RuntimeCall {
 							dst,
-							func: RuntimeFn::Add,
+							func: InternalFn::Add.into(),
 							args: vec![lhs_val, rhs_val],
 						});
 					}
@@ -92,7 +92,14 @@ impl RixProcedureBuilder<'_> {
 					Callee::Builtin(func) => {
 						self.emit(RixInstr::RuntimeCall {
 							dst,
-							func: *func,
+							func: (*func).into(),
+							args: lowered_args,
+						});
+					}
+					Callee::Method(method) => {
+						self.emit(RixInstr::RuntimeCall {
+							dst,
+							func: (*method).into(),
 							args: lowered_args,
 						});
 					}
@@ -104,6 +111,69 @@ impl RixProcedureBuilder<'_> {
 						});
 					}
 				}
+				dst
+			}
+
+			ExprKind::MethodCall { receiver, args, .. } => {
+				let recv_val = self.lower_expr(*receiver);
+				let mut call_args = Vec::with_capacity(args.len() + 1);
+				call_args.push(recv_val);
+				for &arg in args {
+					call_args.push(self.lower_expr(arg));
+				}
+
+				let dst = self.ids.next_value();
+				match self.resolved.callee_of(expr_id).expect("method validated by sema") {
+					Callee::Method(method) => {
+						self.emit(RixInstr::RuntimeCall {
+							dst,
+							func: (*method).into(),
+							args: call_args,
+						});
+					}
+					Callee::User(callee) => {
+						self.emit(RixInstr::Call {
+							dst,
+							callee: callee.clone(),
+							args: call_args,
+						});
+					}
+					Callee::Builtin(_) => unreachable!("builtin cannot be method target"),
+				}
+				dst
+			}
+
+			ExprKind::List(items) => {
+				let lowered_items: Vec<ValueId> = items.iter().map(|&id| self.lower_expr(id)).collect();
+				let cap_arg = self.emit_const(Tagged(lowered_items.len() as i64));
+				let list_dst = self.ids.next_value();
+				self.emit(RixInstr::RuntimeCall {
+					dst: list_dst,
+					func: InternalFn::ListNew.into(),
+					args: vec![cap_arg],
+				});
+
+				for item_val in lowered_items {
+					let unused = self.ids.next_value();
+					self.emit(RixInstr::RuntimeCall {
+						dst: unused,
+						func: IntrinsicMethod::ListPush.into(),
+						args: vec![list_dst, item_val],
+					});
+				}
+
+				list_dst
+			}
+
+			ExprKind::Index { object, index } => {
+				let obj = self.lower_expr(*object);
+				let idx = self.lower_expr(*index);
+				let dst = self.ids.next_value();
+				self.emit(RixInstr::RuntimeCall {
+					dst,
+					func: InternalFn::ListGet.into(),
+					args: vec![obj, idx],
+				});
 				dst
 			}
 
@@ -221,6 +291,31 @@ impl RixProcedureBuilder<'_> {
 				});
 			}
 
+			ExprKind::Index { object, index } => {
+				let obj = self.lower_expr(*object);
+				let idx = self.lower_expr(*index);
+				let rhs = self.lower_expr(value_id);
+
+				let stored = if op == AssignOp::Assign {
+					rhs
+				} else {
+					let prev = self.ids.next_value();
+					self.emit(RixInstr::RuntimeCall {
+						dst: prev,
+						func: InternalFn::ListGet.into(),
+						args: vec![obj, idx],
+					});
+					self.emit_compound_rhs(op, prev, rhs, is_int_compound)
+				};
+
+				let dst = self.ids.next_value();
+				self.emit(RixInstr::RuntimeCall {
+					dst,
+					func: InternalFn::ListSet.into(),
+					args: vec![obj, idx, stored],
+				});
+			}
+
 			_ => unreachable!("unsupported assignment target rejected during semantic analysis"),
 		}
 	}
@@ -236,7 +331,7 @@ impl RixProcedureBuilder<'_> {
 		if op == AssignOp::AddAssign && !is_int_add {
 			self.emit(RixInstr::RuntimeCall {
 				dst,
-				func: RuntimeFn::Add,
+				func: InternalFn::Add.into(),
 				args: vec![lhs, rhs],
 			});
 		} else {

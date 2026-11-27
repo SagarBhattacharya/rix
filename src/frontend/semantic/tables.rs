@@ -1,5 +1,5 @@
 use indexmap::IndexMap;
-use rix_abi::RuntimeFn;
+use rix_abi::{BuiltinFn, IntrinsicMethod};
 use std::collections::HashMap;
 
 use crate::backend::rix_ir::StructLayout;
@@ -57,7 +57,8 @@ pub enum VarAccess {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Callee {
 	User(String),
-	Builtin(RuntimeFn),
+	Builtin(BuiltinFn),
+	Method(IntrinsicMethod),
 }
 
 #[derive(Debug, Clone)]
@@ -110,7 +111,7 @@ pub struct ResolvedModule {
 	pub ident_access: Vec<Option<VarAccess>>,
 	/// Indexed by `StmtId::index()` for `StmtKind::VarDecl` bindings.
 	pub decl_access: Vec<Option<VarAccess>>,
-	/// Indexed by `ExprId::index()` for `ExprKind::Call`.
+	/// Indexed by `ExprId::index()` for `ExprKind::Call` and `ExprKind::MethodCall`.
 	pub call_targets: Vec<Option<Callee>>,
 	/// Indexed by `ExprId::index()` for `ExprKind::Match` (`true` = proven exhaustive).
 	pub exhaustive_matches: Vec<bool>,
