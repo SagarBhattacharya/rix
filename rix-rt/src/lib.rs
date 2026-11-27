@@ -155,6 +155,12 @@ mod abi_contract_tests {
 					assert_arity(i, 3, f);
 					assert_eq!(i.symbol(), "__rix_rt_itable_lookup");
 				}
+				InternalFn::DuckLookup => {
+					let f: extern "C" fn(Tagged, *const u8, i64) -> usize =
+						crate::objects::itables::__rix_rt_duck_lookup;
+					assert_arity(i, 3, f);
+					assert_eq!(i.symbol(), "__rix_rt_duck_lookup");
+				}
 			}
 		}
 	}

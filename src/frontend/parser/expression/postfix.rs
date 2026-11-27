@@ -151,10 +151,10 @@ impl Parser<'_, '_> {
 				items,
 				end,
 			} => Ok(self.alloc_expr(
-				ExprKind::EnumInit {
-					enum_name,
-					variant,
-					payload: EnumInitPayload::Tuple(items),
+				ExprKind::PathCall {
+					qualifier: enum_name,
+					member: variant,
+					args: items,
 				},
 				Span::new(start, end),
 			)),

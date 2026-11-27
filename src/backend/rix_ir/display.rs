@@ -105,6 +105,8 @@ impl Display for RixInstr {
 				fmt_args(f, args)?;
 				f.write_str(")")
 			}
+			Self::DuckLookup { dst, receiver, method_str_idx } => 
+				write!(f, "{dst} = duck_lookup {receiver}, @str.{method_str_idx}"),
 		}
 	}
 }

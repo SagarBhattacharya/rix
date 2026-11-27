@@ -87,18 +87,32 @@ pub(super) fn emit_itable_tables(qbe_mod: &mut Module, itables: &[ItableLayout])
 		return;
 	}
 
-	let mut desc_items = Vec::with_capacity(itables.len() * 5);
+	let mut desc_items = Vec::with_capacity(itables.len() * 6);
 
-	for it in itables {
+	for (itable_idx, it) in itables.iter().enumerate() {
 		let methods_sym = Mangler::itable_methods(&it.target_type, &it.interface_name).to_string();
-		let method_items: Vec<(Type, DataItem)> = if it.methods.is_empty() {
-			vec![(Type::Long, DataItem::Const(0))]
-		} else {
-			it.methods
-				.iter()
-				.map(|m| (Type::Long, DataItem::Symbol(Mangler::free_fn(m).to_string(), None)))
-				.collect()
-		};
+		let names_sym =
+			Mangler::itable_method_names(&it.target_type, &it.interface_name).to_string();
+
+		let mut method_items = Vec::with_capacity(it.methods.len());
+		let mut name_items = Vec::with_capacity(it.method_names.len() * 2);
+
+		for (slot_idx, (m_sym, m_name)) in it.methods.iter().zip(&it.method_names).enumerate() {
+			method_items.push((
+				Type::Long,
+				DataItem::Symbol(Mangler::free_fn(m_sym).to_string(), None),
+			));
+
+			let str_sym = Mangler::itable_method_name_str(itable_idx, slot_idx).to_string();
+			qbe_mod.add_data(emit_bytes_data(&str_sym, m_name.as_bytes()));
+			name_items.push((Type::Long, DataItem::Symbol(str_sym, None)));
+			name_items.push((Type::Long, DataItem::Const(m_name.len() as u64)));
+		}
+
+		if method_items.is_empty() {
+			method_items.push((Type::Long, DataItem::Const(0)));
+			name_items.push((Type::Long, DataItem::Const(0)));
+		}
 
 		qbe_mod.add_data(DataDef::new(
 			Linkage::private(),
@@ -106,12 +120,19 @@ pub(super) fn emit_itable_tables(qbe_mod: &mut Module, itables: &[ItableLayout])
 			Some(8),
 			method_items,
 		));
+		qbe_mod.add_data(DataDef::new(
+			Linkage::private(),
+			&names_sym,
+			Some(8),
+			name_items,
+		));
 
 		desc_items.push((Type::Long, DataItem::Const(u64::from(it.heap_kind))));
 		desc_items.push((Type::Long, DataItem::Const(u64::from(it.concrete_type_id))));
 		desc_items.push((Type::Long, DataItem::Const(u64::from(it.interface_id))));
 		desc_items.push((Type::Long, DataItem::Const(it.methods.len() as u64)));
 		desc_items.push((Type::Long, DataItem::Symbol(methods_sym, None)));
+		desc_items.push((Type::Long, DataItem::Symbol(names_sym, None)));
 	}
 
 	qbe_mod.add_data(DataDef::new(

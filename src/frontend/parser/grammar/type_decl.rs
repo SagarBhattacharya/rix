@@ -159,16 +159,26 @@ impl Parser<'_, '_> {
 		})
 	}
 
-	/// `ImplBlock = "impl" IDENT "for" IDENT "{" { FnDecl } "}" ;`
+	/// `ImplBlock = "impl" IDENT [ "for" IDENT ] "{" { FnDecl } "}" ;`
 	fn parse_impl_block(&mut self) -> Result<ImplBlock, ()> {
 		let start = self.expect(Token::Impl, "expected `impl`")?.span;
-		let (interface_name, _) = self.expect_ident("expected interface name after `impl`")?;
-		self.expect(Token::For, "expected `for` after interface name")?;
-		let (target_type, _) = self.expect_ident("expected target type after `for`")?;
+		let (first_name, _) = self.expect_ident("expected type or interface name after `impl`")?;
+
+		let (interface_name, target_type) = if self.eat(Token::For) {
+			let (target, _) = self.expect_ident("expected target type after `for`")?;
+			(Some(first_name), target)
+		} else {
+			(None, first_name)
+		};
+
 		self.expect(Token::LBrace, "expected `{` after impl header")?;
 
 		let (methods, close) =
-			self.parse_member_list(false, "expected `}` after impl methods", Self::parse_fn_decl)?;
+			self.parse_member_list(
+				false, 
+				"expected `}` after impl methods", 
+				Self::parse_fn_decl
+			)?;
 
 		Ok(ImplBlock {
 			interface_name,

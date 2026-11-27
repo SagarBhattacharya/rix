@@ -82,6 +82,7 @@ pub enum InternalFn {
 	ListGet,
 	ListSet,
 	ItableLookup,
+	DuckLookup,
 	Trap,
 }
 
@@ -102,6 +103,7 @@ impl InternalFn {
 		Self::ListSet,
 		Self::ItableLookup,
 		Self::Trap,
+		Self::DuckLookup,
 	];
 
 	/// Returns the mangled C-ABI linker symbol (`__rix_rt_*`).
@@ -121,6 +123,7 @@ impl InternalFn {
 			Self::ListSet => "__rix_rt_list_set",
 			Self::ItableLookup => "__rix_rt_itable_lookup",
 			Self::Trap => "__rix_rt_trap",
+			Self::DuckLookup => "__rix_rt_duck_lookup",
 		}
 	}
 
@@ -141,6 +144,7 @@ impl InternalFn {
 			Self::ListSet => 3,      // (list: Tagged, idx: Tagged int, val: Tagged) -> Tagged val
 			Self::ItableLookup => 3, // (receiver: Tagged, interface_id: i64, slot_idx: i64) -> fn_ptr (usize)
 			Self::Trap => 0,         // () -> !
+			Self::DuckLookup => 3,   // (receiver: Tagged, name_ptr: *const u8, name_len: i64) -> fn_ptr (usize)
 		}
 	}
 }

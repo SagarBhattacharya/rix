@@ -3,7 +3,7 @@ use rix_abi::{InternalFn, IntrinsicMethod, Mangler, Tagged};
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::utils::Binding;
 use crate::backend::rix_ir::{IrBinOp, IrUnaryOp, RixInstr, ValueId};
-use crate::frontend::ast::{AssignOp, BinaryOp, ExprId, ExprKind, Symbol, UnaryOp};
+use crate::frontend::ast::{AssignOp, BinaryOp, EnumInitPayload, ExprId, ExprKind, Symbol, UnaryOp};
 use crate::frontend::semantic::tables::Callee;
 use crate::frontend::semantic::types::TypeId;
 
@@ -107,12 +107,44 @@ impl RixProcedureBuilder<'_> {
 						});
 					}
 					Callee::Method(_)
+					| Callee::AssocFn { .. }
+					| Callee::EnumVariantTuple { .. }
 					| Callee::StaticMethod { .. }
-					| Callee::InterfaceMethod { .. } => {
+					| Callee::InterfaceMethod { .. }
+					| Callee::DuckMethod { .. } => {
 						unreachable!("method callee cannot appear in direct Call")
 					}
 				}
 				dst
+			}
+
+			ExprKind::PathCall { args, .. } => {
+				match self.resolved.callee_of(expr_id).expect("path call validated by sema") {
+					Callee::EnumVariantTuple { enum_name, variant } => {
+						let payload = EnumInitPayload::Tuple(args.clone());
+						self.lower_enum_init(*enum_name, *variant, &payload)
+					}
+					Callee::AssocFn {
+						target_type,
+						method,
+					} => {
+						let lowered_args: Vec<ValueId> =
+							args.iter().map(|&arg| self.lower_expr(arg)).collect();
+						let mangled = Mangler::inherent_method_id(
+							self.ast.resolve(*target_type),
+							self.ast.resolve(*method),
+						)
+							.to_string();
+						let dst = self.ids.next_value();
+						self.emit(RixInstr::Call {
+							dst,
+							callee: mangled,
+							args: lowered_args,
+						});
+						dst
+					}
+					_ => unreachable!("invalid callee for PathCall"),
+				}
 			}
 
 			ExprKind::MethodCall { receiver, args, .. } => {
@@ -144,12 +176,15 @@ impl RixProcedureBuilder<'_> {
 						interface_name,
 						method,
 					} => {
-						let mangled = Mangler::impl_method_id(
-							self.ast.resolve(*target_type),
-							self.ast.resolve(*interface_name),
-							self.ast.resolve(*method),
-						)
-							.to_string();
+						let target_str = self.ast.resolve(*target_type);
+						let method_str = self.ast.resolve(*method);
+						let mangled = match interface_name {
+							Some(iface) => {
+								Mangler::impl_method_id(target_str, self.ast.resolve(*iface), method_str)
+									.to_string()
+							}
+							None => Mangler::inherent_method_id(target_str, method_str).to_string(),
+						};
 						self.emit(RixInstr::Call {
 							dst,
 							callee: mangled,
@@ -175,7 +210,25 @@ impl RixProcedureBuilder<'_> {
 							args: call_args,
 						});
 					}
-					Callee::Builtin(_) => unreachable!("builtin cannot be method target"),
+					Callee::DuckMethod { method } => {
+						let method_str_idx = self.intern_symbol(*method);
+						let fn_ptr = self.ids.next_value();
+						self.emit(RixInstr::DuckLookup {
+							dst: fn_ptr,
+							receiver: recv_val,
+							method_str_idx,
+						});
+						self.emit(RixInstr::CallIndirect {
+							dst,
+							fn_ptr,
+							args: call_args,
+						});
+					}
+					Callee::Builtin(_) | 
+					Callee::AssocFn { .. } | 
+					Callee::EnumVariantTuple { .. } => {
+						unreachable!("non-method callee cannot appear in MethodCall")
+					}
 				}
 				dst
 			}

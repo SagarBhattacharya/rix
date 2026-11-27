@@ -33,8 +33,10 @@ pub struct ItableLayout {
 	pub heap_kind: u8,
 	pub concrete_type_id: u32,
 	pub interface_id: u32,
-	/// Unprefixed IR procedure names ordered by interface method declaration.
+	/// Unprefixed IR procedure names (`Rect__Shape__area` or `Rect__area`).
 	pub methods: Vec<String>,
+	/// Source method names (`area`, `label`) for runtime duck-typed lookup.
+	pub method_names: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,6 +134,11 @@ pub enum RixInstr {
 		val: ValueId,
 		enum_id: u16,
 	},
+	DuckLookup {
+		dst: ValueId,
+		receiver: ValueId,
+		method_str_idx: usize
+	}
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -55,12 +55,18 @@ impl RixModuleBuilder {
 				}
 				ItemKind::Impl(impl_decl) => {
 					let target_str = ast.resolve(impl_decl.target_type);
-					let iface_str = ast.resolve(impl_decl.interface_name);
 
 					for method in &impl_decl.methods {
 						let method_str = ast.resolve(method.name);
-						let mangled_name =
-							Mangler::impl_method_id(target_str, iface_str, method_str).to_string();
+						let mangled_name = match impl_decl.interface_name {
+							Some(iface_sym) => Mangler::impl_method_id(
+								target_str,
+								ast.resolve(iface_sym),
+								method_str,
+							)
+								.to_string(),
+							None => Mangler::inherent_method_id(target_str, method_str).to_string(),
+						};
 						let proc = self.lower_fn(ast, resolved, method, mangled_name, self_sym);
 						self.module.functions.push(proc);
 					}
@@ -118,7 +124,6 @@ fn lower_itable(
 	resolved: &ResolvedModule,
 	imp: &ImplInfo,
 ) -> Option<ItableLayout> {
-	let iface_info = resolved.interface_defs.get(&imp.interface_name)?;
 	let (heap_kind, concrete_type_id) = match resolved.types.kind(imp.target_ty) {
 		TypeKind::Struct(id) => (HeapKind::Struct as u8, id),
 		TypeKind::Enum(id) => (HeapKind::Enum as u8, u32::from(id)),
@@ -126,24 +131,61 @@ fn lower_itable(
 	};
 
 	let target_str = ast.resolve(imp.target_type);
-	let iface_str = ast.resolve(imp.interface_name);
 
-	// Order method symbols strictly by `iface_info.methods` slot index so
-	// runtime `itable.methods[slot_idx]` always matches the interface declaration.
-	let mut methods = Vec::with_capacity(iface_info.methods.len());
-	for &method_sym in iface_info.methods.keys() {
-		let method_str = ast.resolve(method_sym);
-		methods.push(Mangler::impl_method_id(target_str, iface_str, method_str).to_string());
+	match imp.interface_name {
+		Some(iface_sym) => {
+			let iface_info = resolved.interface_defs.get(&iface_sym)?;
+			let iface_str = ast.resolve(iface_sym);
+
+			let mut methods = Vec::with_capacity(iface_info.methods.len());
+			let mut method_names = Vec::with_capacity(iface_info.methods.len());
+			for &method_sym in iface_info.methods.keys() {
+				let method_str = ast.resolve(method_sym);
+				methods.push(Mangler::impl_method_id(target_str, iface_str, method_str).to_string());
+				method_names.push(method_str.to_string());
+			}
+
+			Some(ItableLayout {
+				target_type: target_str.to_string(),
+				interface_name: iface_str.to_string(),
+				heap_kind,
+				concrete_type_id,
+				interface_id: iface_info.interface_id,
+				methods,
+				method_names,
+			})
+		}
+		None => {
+			let mut methods = Vec::new();
+			let mut method_names = Vec::new();
+			for &method_sym in imp.methods.keys() {
+				// Only `self`-receiver methods are eligible for dynamic method dispatch.
+				if !resolved
+					.inherent_methods
+					.contains_key(&(imp.target_ty, method_sym))
+				{
+					continue;
+				}
+				let method_str = ast.resolve(method_sym);
+				methods.push(Mangler::inherent_method_id(target_str, method_str).to_string());
+				method_names.push(method_str.to_string());
+			}
+
+			if methods.is_empty() {
+				return None;
+			}
+
+			Some(ItableLayout {
+				target_type: target_str.to_string(),
+				interface_name: "inherent".to_string(),
+				heap_kind,
+				concrete_type_id,
+				interface_id: u32::MAX,
+				methods,
+				method_names,
+			})
+		}
 	}
-
-	Some(ItableLayout {
-		target_type: target_str.to_string(),
-		interface_name: iface_str.to_string(),
-		heap_kind,
-		concrete_type_id,
-		interface_id: iface_info.interface_id,
-		methods,
-	})
 }
 
 impl Default for RixModuleBuilder {

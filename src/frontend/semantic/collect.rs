@@ -371,23 +371,13 @@ fn register_impl(
 	resolved: &mut ResolvedModule,
 	errors: &mut Vec<SemaError>,
 ) {
-	let iface_str = ast.resolve(decl.interface_name);
 	let target_str = ast.resolve(decl.target_type);
-
-	let Some(iface_info) = resolved.interface_defs.get(&decl.interface_name).cloned() else {
-		errors.push(SemaError::new(
-			format!("undefined interface `{iface_str}`"),
-			decl.span,
-		));
-		return;
-	};
-
 	let target_ty = match types.get(&decl.target_type) {
 		Some(&DeclaredType::Struct(id, _)) => resolved.types.intern_struct(id, decl.target_type),
 		Some(&DeclaredType::Enum(id, _)) => resolved.types.intern_enum(id, decl.target_type),
 		Some(&DeclaredType::Interface(_, _)) => {
 			errors.push(SemaError::new(
-				format!("cannot implement interface `{iface_str}` for interface `{target_str}`"),
+				format!("cannot write `impl` block for interface `{target_str}`"),
 				decl.span,
 			));
 			return;
@@ -401,7 +391,102 @@ fn register_impl(
 		}
 	};
 
-	if let Some(&prev_span) = seen_impls.get(&(decl.interface_name, decl.target_type)) {
+	match decl.interface_name {
+		Some(iface_sym) => {
+			register_interface_impl(ast, decl, iface_sym, target_ty, types, seen_impls, resolved, errors);
+		}
+		None => {
+			register_inherent_impl(ast, decl, target_ty, types, resolved, errors);
+		}
+	}
+}
+
+fn register_inherent_impl(
+	ast: &AstRepo,
+	decl: &ImplBlock,
+	target_ty: TypeId,
+	types: &HashMap<Symbol, DeclaredType>,
+	resolved: &mut ResolvedModule,
+	errors: &mut Vec<SemaError>,
+) {
+	let target_str = ast.resolve(decl.target_type);
+	let mut block_methods: HashMap<Symbol, FnSigInfo> = HashMap::with_capacity(decl.methods.len());
+
+	for method in &decl.methods {
+		let m_str = ast.resolve(method.name);
+		let prev_span = resolved
+			.inherent_methods
+			.get(&(target_ty, method.name))
+			.or_else(|| resolved.assoc_fns.get(&(target_ty, method.name)))
+			.map(|sig| sig.span);
+
+		if let Some(prev) = prev_span {
+			errors.push(SemaError::with_note(
+				format!("duplicate inherent item `{m_str}` on `{target_str}`"),
+				method.span,
+				prev,
+				"first defined here",
+			));
+			continue;
+		}
+
+		let (has_self, params) =
+			collect_method_params(ast, &method.params, types, &mut resolved.types, errors);
+		let ret_type = method.ret_type.as_ref().map_or(TypeId::UNIT, |ann| {
+			resolve_type_ann(ast, ann, types, &mut resolved.types, errors)
+		});
+
+		let sig = FnSigInfo {
+			params,
+			ret_type,
+			span: method.span,
+		};
+
+		if has_self {
+			resolved
+				.inherent_methods
+				.insert((target_ty, method.name), sig.clone());
+		} else {
+			resolved
+				.assoc_fns
+				.insert((target_ty, method.name), sig.clone());
+		}
+		block_methods.insert(method.name, sig);
+	}
+
+	resolved.impl_blocks.push(ImplInfo {
+		interface_name: None,
+		interface_id: None,
+		target_type: decl.target_type,
+		target_ty,
+		methods: block_methods,
+		span: decl.span,
+	});
+}
+
+#[allow(clippy::too_many_arguments)]
+fn register_interface_impl(
+	ast: &AstRepo,
+	decl: &ImplBlock,
+	iface_sym: Symbol,
+	target_ty: TypeId,
+	types: &HashMap<Symbol, DeclaredType>,
+	seen_impls: &mut HashMap<(Symbol, Symbol), Span>,
+	resolved: &mut ResolvedModule,
+	errors: &mut Vec<SemaError>,
+) {
+	let iface_str = ast.resolve(iface_sym);
+	let target_str = ast.resolve(decl.target_type);
+
+	let Some(iface_info) = resolved.interface_defs.get(&iface_sym).cloned() else {
+		errors.push(SemaError::new(
+			format!("undefined interface `{iface_str}`"),
+			decl.span,
+		));
+		return;
+	};
+
+	if let Some(&prev_span) = seen_impls.get(&(iface_sym, decl.target_type)) {
 		errors.push(SemaError::with_note(
 			format!("conflicting implementations of interface `{iface_str}` for `{target_str}`"),
 			decl.span,
@@ -410,7 +495,7 @@ fn register_impl(
 		));
 		return;
 	}
-	seen_impls.insert((decl.interface_name, decl.target_type), decl.span);
+	seen_impls.insert((iface_sym, decl.target_type), decl.span);
 
 	let mut impl_methods: HashMap<Symbol, FnSigInfo> = HashMap::with_capacity(decl.methods.len());
 	let mut all_valid = true;
@@ -532,8 +617,8 @@ fn register_impl(
 	}
 
 	resolved.impl_blocks.push(ImplInfo {
-		interface_name: decl.interface_name,
-		interface_id: iface_info.interface_id,
+		interface_name: Some(iface_sym),
+		interface_id: Some(iface_info.interface_id),
 		target_type: decl.target_type,
 		target_ty,
 		methods: impl_methods,

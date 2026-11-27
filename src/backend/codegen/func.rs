@@ -128,6 +128,26 @@ impl<'a> QbeFnEmitter<'a> {
 					Instr::Call(val_reg(*fn_ptr).to_string(), call_args, None),
 				);
 			}
+			RixInstr::DuckLookup {
+				dst,
+				receiver,
+				method_str_idx,
+			} => {
+				let byte_len = self.strings[*method_str_idx].len() as u64;
+				let args = vec![
+					(Type::Long, val_reg(*receiver)),
+					(
+						Type::Long,
+						Value::Global(Mangler::string_lit(*method_str_idx).to_string()),
+					),
+					(Type::Long, Value::Const(byte_len)),
+				];
+				qbb.assign_instr(
+					val_reg(*dst),
+					Type::Long,
+					Instr::Call(InternalFn::DuckLookup.symbol().to_string(), args, None),
+				);
+			}
 			RixInstr::RuntimeCall { dst, func, args } => {
 				self.emit_runtime_call(qbb, *dst, *func, args);
 			}

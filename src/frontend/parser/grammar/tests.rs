@@ -141,3 +141,26 @@ fn recovers_across_interface_methods_impl_bodies_and_items() {
 	};
 	assert_eq!(imp.methods.len(), 2);
 }
+
+#[test]
+fn parses_inherent_impl_and_associated_function_calls() {
+	let (ast, prog) = parse_program_ok(
+		r"
+			struct Rect { w: Int, h: Int }
+			impl Rect {
+				fn new(w: Int, h: Int) -> Rect { Rect { w: w, h: h } }
+				fn area(self) -> Int { self.w * self.h }
+			}
+			fn main() {
+				final r = Rect::new(3, 4);
+			}
+		",
+	);
+	assert_eq!(prog.items.len(), 3);
+	let ItemKind::Impl(imp) = &ast[prog.items[1]].kind else {
+		panic!("expected inherent impl block");
+	};
+	assert!(imp.interface_name.is_none());
+	assert_eq!(ast.resolve(imp.target_type), "Rect");
+	assert_eq!(imp.methods.len(), 2);
+}

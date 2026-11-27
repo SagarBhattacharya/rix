@@ -24,6 +24,30 @@ impl Mangler {
 		FreeFnSym(name)
 	}
 
+	/// Unprefixed IR identifier for an inherent method or associated function (`Rect__new`).
+	#[inline]
+	pub const fn inherent_method_id<'a>(
+		target_type: &'a str,
+		method: &'a str,
+	) -> InherentMethodId<'a> {
+		InherentMethodId {
+			target_type,
+			method,
+		}
+	}
+
+	/// Mangled linker symbol for an inherent method or associated function (`rix_fn_Rect__new`).
+	#[inline]
+	pub const fn inherent_method<'a>(
+		target_type: &'a str,
+		method: &'a str,
+	) -> InherentMethodSym<'a> {
+		InherentMethodSym {
+			target_type,
+			method,
+		}
+	}
+
 	/// Unprefixed IR identifier for an interface method (`Circle__Shape__area`).
 	#[inline]
 	pub const fn impl_method_id<'a>(
@@ -75,6 +99,28 @@ impl Mangler {
 		}
 	}
 
+	/// Mangled symbol for the method name descriptor array backing an itable.
+	#[inline]
+	pub const fn itable_method_names<'a>(
+		target_type: &'a str,
+		interface_name: &'a str,
+	) -> ItableSym<'a> {
+		ItableSym {
+			prefix: "rix_vtn_",
+			target_type,
+			interface_name,
+		}
+	}
+
+	/// Mangled symbol for a single method name string in an itable.
+	#[inline]
+	pub const fn itable_method_name_str(itable_idx: usize, slot_idx: usize) -> ItableMethodNameSym {
+		ItableMethodNameSym {
+			itable_idx,
+			slot_idx,
+		}
+	}
+
 	/// Mangled symbol for interned string literal `idx`.
 	#[inline]
 	pub const fn string_lit(idx: usize) -> StringLitSym {
@@ -103,6 +149,28 @@ impl Display for FreeFnSym<'_> {
 		} else {
 			write!(f, "rix_fn_{}", self.0)
 		}
+	}
+}
+
+pub struct InherentMethodId<'a> {
+	target_type: &'a str,
+	method: &'a str,
+}
+
+impl Display for InherentMethodId<'_> {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		write!(f, "{}__{}", self.target_type, self.method)
+	}
+}
+
+pub struct InherentMethodSym<'a> {
+	target_type: &'a str,
+	method: &'a str,
+}
+
+impl Display for InherentMethodSym<'_> {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		write!(f, "rix_fn_{}__{}", self.target_type, self.method)
 	}
 }
 
@@ -151,6 +219,17 @@ impl Display for ItableSym<'_> {
 			"{}{}__{}",
 			self.prefix, self.target_type, self.interface_name
 		)
+	}
+}
+
+pub struct ItableMethodNameSym {
+	itable_idx: usize,
+	slot_idx: usize,
+}
+
+impl Display for ItableMethodNameSym {
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+		write!(f, "rix_vtm_name_{}_{}", self.itable_idx, self.slot_idx)
 	}
 }
 

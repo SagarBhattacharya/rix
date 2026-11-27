@@ -1,0 +1,71 @@
+interface Measurable {
+	fn size(self) -> Int;
+}
+
+struct Box2D {
+	w: Int,
+	h: Int,
+}
+
+impl Box2D {
+	fn new(w: Int, h: Int) -> Box2D {
+		Box2D { w: w, h: h }
+	}
+
+	fn scale(self, factor: Int) -> Box2D {
+		Box2D { w: self.w * factor, h: self.h * factor }
+	}
+}
+
+impl Measurable for Box2D {
+	fn size(self) -> Int {
+		self.w * self.h
+	}
+}
+
+struct Bag {
+	items: List[Int],
+}
+
+impl Bag {
+	fn new() -> Bag {
+		Bag { items: [] }
+	}
+
+	fn add(self, v: Int) {
+		self.items.push(v);
+	}
+
+	fn len(self) -> Int {
+		self.items.len()
+	}
+}
+
+// Gradually typed (`Unknown`) parameter: resolves `.size()` and `.len()` via duck dispatch
+fn duck_size(x) -> Int {
+	x.size()
+}
+
+fn duck_len(x) -> Int {
+	x.len()
+}
+
+fn main() {
+	final b = Box2D::new(3, 4);
+	final scaled = b.scale(2);
+	print(scaled.size());
+	print(duck_size(b));
+
+	final bag = Bag::new();
+	bag.add(10);
+	bag.add(20);
+
+	final raw_list = [1, 2, 3];
+	print(duck_len(bag));
+	print(duck_len(raw_list));
+}
+
+// expect: 48
+// expect: 12
+// expect: 2
+// expect: 3

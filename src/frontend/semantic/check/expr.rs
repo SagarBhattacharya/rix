@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use rix_abi::{BuiltinFn, IntrinsicMethod};
 
-use crate::frontend::ast::{BinaryOp, ExprId, ExprKind, Span, Symbol, UnaryOp};
+use crate::frontend::ast::{BinaryOp, EnumInitPayload, ExprId, ExprKind, Span, Symbol, UnaryOp};
 use crate::frontend::semantic::check::{CheckCtx, LocalBinding};
 use crate::frontend::semantic::tables::{Callee, ImplInfo, SemaError, VarAccess};
 use crate::frontend::semantic::types::{TypeId, TypeKind};
@@ -110,6 +110,9 @@ impl CheckCtx<'_> {
 			}
 
 			ExprKind::Call { callee, args } => self.check_call(expr_id, *callee, args),
+
+			ExprKind::PathCall { qualifier, member, args } => 
+				self.check_path_call(expr_id, *qualifier, *member, args),
 
 			ExprKind::Block(block) => self.check_block(block),
 
@@ -234,6 +237,71 @@ impl CheckCtx<'_> {
 		}
 	}
 
+	fn check_path_call(
+		&mut self,
+		expr_id: ExprId,
+		qualifier: Symbol,
+		member: Symbol,
+		args: &[ExprId],
+	) -> TypeId {
+		let span = self.ast[expr_id].span;
+		let qual_str = self.sym_name(qualifier);
+		let member_str = self.sym_name(member);
+
+		// 1. Tuple-style enum variant constructor (`Option::Some(42)`).
+		if self.resolved.enum_defs.contains_key(&qualifier) {
+			let payload = EnumInitPayload::Tuple(args.to_vec());
+			let ty = self.check_enum_init(span, qualifier, member, &payload);
+			self.resolved.call_targets[expr_id.index()] = Some(Callee::EnumVariantTuple {
+				enum_name: qualifier,
+				variant: member,
+			});
+			return ty;
+		}
+
+		// 2. Inherent associated function (`Rect::new(3, 4)`).
+		let target_ty = if let Some(s) = self.resolved.struct_defs.get(&qualifier) {
+			Some(self.resolved.types.intern_struct(s.type_id, qualifier))
+		} else if let Some(e) = self.resolved.enum_defs.get(&qualifier) {
+			Some(self.resolved.types.intern_enum(e.enum_id, qualifier))
+		} else {
+			None
+		};
+
+		let arg_types: Vec<TypeId> = args.iter().map(|&arg| self.check_expr(arg)).collect();
+
+		let Some(target_ty) = target_ty else {
+			self.errors.push(SemaError::new(
+				format!("undefined type or enum `{qual_str}`"),
+				span,
+			));
+			return TypeId::UNKNOWN;
+		};
+
+		if let Some(sig) = self.resolved.assoc_fns.get(&(target_ty, member)).cloned() {
+			let full_name = format!("{qual_str}::{member_str}");
+			self.verify_call_args(span, &full_name, &sig.params, sig.span, args, &arg_types);
+			self.resolved.call_targets[expr_id.index()] = Some(Callee::AssocFn {
+				target_type: qualifier,
+				method: member,
+			});
+			return sig.ret_type;
+		}
+
+		if self.resolved.inherent_methods.contains_key(&(target_ty, member)) {
+			self.errors.push(SemaError::new(
+				format!("`{qual_str}::{member_str}` takes `self` and must be called as a method"),
+				span,
+			));
+		} else {
+			self.errors.push(SemaError::new(
+				format!("no associated function `{member_str}` found for `{qual_str}`"),
+				span,
+			));
+		}
+		TypeId::UNKNOWN
+	}
+
 	fn check_method_call(
 		&mut self,
 		call_id: ExprId,
@@ -246,14 +314,14 @@ impl CheckCtx<'_> {
 		let arg_types: Vec<TypeId> = args.iter().map(|&arg| self.check_expr(arg)).collect();
 		let method_name = self.sym_name(method);
 
-		// 1. Intrinsic `List` methods (or gradual `Unknown` receivers calling `len`/`push`/`pop`).
-		let elem_ty = match self.resolved.types.kind(recv_ty) {
-			TypeKind::List(inner) => Some(inner),
-			TypeKind::Unknown if matches!(method_name, "len" | "push" | "pop") => Some(TypeId::UNKNOWN),
-			_ => None,
-		};
+		// 1. Gradually typed (`Unknown`) receiver: unified dynamic duck dispatch.
+		if recv_ty == TypeId::UNKNOWN {
+			self.resolved.call_targets[call_id.index()] = Some(Callee::DuckMethod { method });
+			return TypeId::UNKNOWN;
+		}
 
-		if let Some(elem_ty) = elem_ty {
+		// 2. Statically known `List[T]` intrinsic methods.
+		if let TypeKind::List(elem_ty) = self.resolved.types.kind(recv_ty) {
 			let (intrinsic, ret_ty) = match method_name {
 				"len" => (IntrinsicMethod::ListLen, TypeId::INT),
 				"push" => (IntrinsicMethod::ListPush, TypeId::UNIT),
@@ -291,7 +359,7 @@ impl CheckCtx<'_> {
 			return ret_ty;
 		}
 
-		// 2. Dynamic dispatch on an interface-typed receiver (`s: Shape`).
+		// 3. Dynamic dispatch on an interface-typed receiver (`s: Shape`).
 		if let TypeKind::Interface(iface_id) = self.resolved.types.kind(recv_ty) {
 			let Some((iface_name, iface_info)) = self
 				.resolved
@@ -321,16 +389,38 @@ impl CheckCtx<'_> {
 			return m_info.ret_type;
 		}
 
-		// 3. Static dispatch on a concrete `Struct` or `Enum` implementing an interface.
+		// 4. Static dispatch on concrete `Struct` or `Enum`:
+		//    inherent methods take precedence over interface implementations.
 		if matches!(
 			self.resolved.types.kind(recv_ty),
 			TypeKind::Struct(_) | TypeKind::Enum(_)
 		) {
+			if let Some(sig) = self.resolved.inherent_methods.get(&(recv_ty, method)).cloned() {
+				let target_type = self
+					.resolved
+					.impl_blocks
+					.iter()
+					.find(|imp| imp.target_ty == recv_ty && imp.interface_name.is_none())
+					.map(|imp| imp.target_type)
+					.expect("inherent method must have an owning impl block");
+				self.verify_call_args(call_span, method_name, &sig.params, sig.span, args, &arg_types);
+				self.resolved.call_targets[call_id.index()] = Some(Callee::StaticMethod {
+					target_type,
+					interface_name: None,
+					method,
+				});
+				return sig.ret_type;
+			}
+
 			let matches: Vec<ImplInfo> = self
 				.resolved
 				.impl_blocks
 				.iter()
-				.filter(|imp| imp.target_ty == recv_ty && imp.methods.contains_key(&method))
+				.filter(|imp| {
+					imp.target_ty == recv_ty
+						&& imp.interface_name.is_some()
+						&& imp.methods.contains_key(&method)
+				})
 				.cloned()
 				.collect();
 
@@ -358,7 +448,7 @@ impl CheckCtx<'_> {
 				many => {
 					let ifaces: Vec<&str> = many
 						.iter()
-						.map(|imp| self.sym_name(imp.interface_name))
+						.filter_map(|imp| imp.interface_name.map(|s| self.sym_name(s)))
 						.collect();
 					self.errors.push(SemaError::new(
 						format!(

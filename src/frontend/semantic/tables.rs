@@ -47,16 +47,30 @@ pub enum Callee {
 	User(Symbol),
 	Builtin(BuiltinFn),
 	Method(IntrinsicMethod),
-	/// Statically resolved `impl Interface for ConcreteType` method call.
+	/// Statically resolved inherent (`interface_name: None`) or interface (`Some(...)`) method call.
 	StaticMethod {
 		target_type: Symbol,
-		interface_name: Symbol,
+		interface_name: Option<Symbol>,
 		method: Symbol,
 	},
-	/// Dynamically dispatched call on an interface-typed receiver.
+	/// Associated function call (`Type::func(...)`) without a `self` receiver.
+	AssocFn {
+		target_type: Symbol,
+		method: Symbol,
+	},
+	/// Tuple-style enum constructor (`Enum::Variant(...)`) disambiguated from `PathCall`.
+	EnumVariantTuple {
+		enum_name: Symbol,
+		variant: Symbol,
+	},
+	/// Dynamically dispatched call on an interface-typed receiver (`s: Shape`).
 	InterfaceMethod {
 		interface_id: u32,
 		slot_idx: u32,
+		method: Symbol,
+	},
+	/// Runtime name-based dispatch on a gradually typed (`Unknown`) receiver.
+	DuckMethod {
 		method: Symbol,
 	},
 }
@@ -111,11 +125,11 @@ pub struct InterfaceInfo {
 
 #[derive(Debug, Clone)]
 pub struct ImplInfo {
-	pub interface_name: Symbol,
-	pub interface_id: u32,
+	pub interface_name: Option<Symbol>,
+	pub interface_id: Option<u32>,
 	pub target_type: Symbol,
 	pub target_ty: TypeId,
-	/// Method signatures implemented in this block (`params` exclude `self`).
+	/// Methods/associated functions implemented in this block (`params` exclude `self`).
 	pub methods: HashMap<Symbol, FnSigInfo>,
 	pub span: Span,
 }
@@ -135,6 +149,10 @@ pub struct ResolvedModule {
 	pub enum_defs: HashMap<Symbol, EnumInfo>,
 	pub interface_defs: HashMap<Symbol, InterfaceInfo>,
 	pub impl_blocks: Vec<ImplInfo>,
+	/// Inherent `self`-receiver methods keyed by `(concrete_TypeId, method_name)`.
+	pub inherent_methods: HashMap<(TypeId, Symbol), FnSigInfo>,
+	/// Inherent associated functions (no `self`) keyed by `(concrete_TypeId, fn_name)`.
+	pub assoc_fns: HashMap<(TypeId, Symbol), FnSigInfo>,
 	/// Set of `(concrete_TypeId, interface_id)` pairs verified by `collect`.
 	pub implemented_interfaces: HashSet<(TypeId, u32)>,
 	pub fn_sigs: HashMap<Symbol, FnSigInfo>,
@@ -145,7 +163,7 @@ pub struct ResolvedModule {
 	pub ident_access: Vec<Option<VarAccess>>,
 	/// Indexed by `StmtId::index()` for `StmtKind::VarDecl` bindings.
 	pub decl_access: Vec<Option<VarAccess>>,
-	/// Indexed by `ExprId::index()` for `ExprKind::Call` and `ExprKind::MethodCall`.
+	/// Indexed by `ExprId::index()` for `Call`, `MethodCall`, and `PathCall`.
 	pub call_targets: Vec<Option<Callee>>,
 	/// Indexed by `ExprId::index()` for `ExprKind::Match` (`true` = proven exhaustive).
 	pub exhaustive_matches: Vec<bool>,
@@ -163,6 +181,8 @@ impl ResolvedModule {
 			enum_defs: HashMap::new(),
 			interface_defs: HashMap::new(),
 			impl_blocks: Vec::new(),
+			inherent_methods: HashMap::new(),
+			assoc_fns: HashMap::new(),
 			implemented_interfaces: HashSet::new(),
 			fn_sigs: HashMap::new(),
 			expr_types: vec![TypeId::UNKNOWN; exprs],

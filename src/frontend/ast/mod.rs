@@ -105,7 +105,7 @@ pub struct FnSig {
 
 #[derive(Debug, Clone)]
 pub struct ImplBlock {
-	pub interface_name: Symbol,
+	pub interface_name: Option<Symbol>,
 	pub target_type: Symbol,
 	pub methods: Vec<FnDecl>,
 	pub span: Span,
@@ -219,7 +219,12 @@ pub enum ExprKind {
 		variant: Symbol,
 		payload: EnumInitPayload,
 	},
-
+	PathCall {
+		qualifier: Symbol,
+		member: Symbol,
+		args: Vec<ExprId>,
+	},
+	
 	Block(Block),
 	If {
 		cond: ExprId,
