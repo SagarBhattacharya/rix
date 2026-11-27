@@ -1,12 +1,17 @@
-mod stmt;
+mod call;
 mod expr;
 mod patt;
+mod stmt;
+pub mod types;
 
 use rustc_hash::FxHashMap;
-use crate::frontend::ast::{AstRepo, FnDecl, ItemKind, Param, Program, Span, Symbol, TypeAnn};
-use crate::frontend::semantic::tables::{FnSigInfo, ResolvedModule, SemaError, VarAccess};
-use crate::frontend::semantic::types;
-use crate::frontend::semantic::types::{NominalKind, TypeId};
+use typed_index_collections::{TiVec, ti_vec};
+
+use crate::frontend::ast::{AstRepo, ExprId, FnDecl, ItemKind, Param, Program, Span, StmtId, Symbol, TypeAnn};
+use crate::frontend::semantic::check::types::{Callee, CheckedModule, VarAccess};
+use crate::frontend::semantic::collect::syms::{FnSigInfo, SymbolEnv};
+use crate::frontend::semantic::collect::types::{NominalKind, TypeId, resolve_type_ann};
+use crate::frontend::semantic::SemaError;
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum LocalBinding {
@@ -15,51 +20,110 @@ pub(super) enum LocalBinding {
 	Poisoned,
 }
 
-pub(super) struct CheckCtx<'a> {
+pub(super) struct Checker<'a> {
 	pub ast: &'a AstRepo,
-	pub resolved: &'a mut ResolvedModule,
-	pub errors: &'a mut Vec<SemaError>,
+	pub env: SymbolEnv,
+	pub expr_types: TiVec<ExprId, TypeId>,
+	pub ident_access: TiVec<ExprId, Option<VarAccess>>,
+	pub decl_access: TiVec<StmtId, Option<VarAccess>>,
+	pub call_targets: TiVec<ExprId, Option<Callee>>,
+	pub exhaustive_matches: TiVec<ExprId, bool>,
+	pub errors: Vec<SemaError>,
 	scopes: Vec<FxHashMap<Symbol, LocalBinding>>,
 	pub self_ty: Option<TypeId>,
 	pub loop_depth: usize,
 }
 
-impl<'a> CheckCtx<'a> {
-	pub fn new(
-		ast: &'a AstRepo,
-		resolved: &'a mut ResolvedModule,
-		errors: &'a mut Vec<SemaError>,
-	) -> Self {
+impl<'a> Checker<'a> {
+	fn new(ast: &'a AstRepo, env: SymbolEnv) -> Self {
+		let exprs = ast.expr_count();
+		let stmts = ast.stmt_count();
+
 		Self {
 			ast,
-			resolved,
-			errors,
+			env,
+			expr_types: ti_vec![TypeId::UNKNOWN; exprs],
+			ident_access: ti_vec![None; exprs],
+			decl_access: ti_vec![None; stmts],
+			call_targets: ti_vec![None; exprs],
+			exhaustive_matches: ti_vec![false; exprs],
+			errors: Vec::new(),
 			scopes: vec![FxHashMap::default()],
 			self_ty: None,
 			loop_depth: 0,
 		}
 	}
 
-	pub fn push_scope(&mut self) {
+	fn run(mut self, program: &Program) -> (CheckedModule, Vec<SemaError>) {
+		for &item_id in &program.items {
+			match &self.ast[item_id].kind {
+				ItemKind::Fn(decl) => {
+					let Some(sig) = self.env.fn_sigs.get(&decl.name).cloned() else {
+						continue;
+					};
+					if sig.span != decl.span {
+						continue;
+					}
+					self.check_callable_body(decl, &sig, None);
+				}
+				ItemKind::Impl(impl_decl) => {
+					let Some(impl_info) = self
+						.env
+						.impl_blocks
+						.iter()
+						.find(|info| info.span == impl_decl.span)
+						.cloned()
+					else {
+						continue;
+					};
+
+					for method in &impl_decl.methods {
+						let Some(sig) = impl_info.methods.get(&method.name) else {
+							continue;
+						};
+						if sig.span != method.span {
+							continue;
+						}
+						let has_self = matches!(method.params.first(), Some(Param::SelfParam { .. }));
+						let self_ty = has_self.then_some(impl_info.target_ty);
+						self.check_callable_body(method, sig, self_ty);
+					}
+				}
+				_ => {}
+			}
+		}
+
+		let checked = CheckedModule {
+			env: self.env,
+			expr_types: self.expr_types,
+			ident_access: self.ident_access,
+			decl_access: self.decl_access,
+			call_targets: self.call_targets,
+			exhaustive_matches: self.exhaustive_matches,
+		};
+		(checked, self.errors)
+	}
+
+	pub(super) fn push_scope(&mut self) {
 		self.scopes.push(FxHashMap::default());
 	}
 
-	pub fn pop_scope(&mut self) {
+	pub(super) fn pop_scope(&mut self) {
 		debug_assert!(self.scopes.len() > 1, "cannot pop root scope");
 		self.scopes.pop();
 	}
 
-	pub fn current_binding(&self, name: Symbol) -> Option<LocalBinding> {
+	pub(super) fn current_binding(&self, name: Symbol) -> Option<LocalBinding> {
 		self.scopes.last().and_then(|frame| frame.get(&name)).copied()
 	}
 
-	pub fn bind(&mut self, name: Symbol, binding: LocalBinding) {
+	pub(super) fn bind(&mut self, name: Symbol, binding: LocalBinding) {
 		if let Some(frame) = self.scopes.last_mut() {
 			frame.insert(name, binding);
 		}
 	}
 
-	pub fn resolve(&self, name: Symbol) -> Option<LocalBinding> {
+	pub(super) fn resolve(&self, name: Symbol) -> Option<LocalBinding> {
 		if let Some(found) = self
 			.scopes
 			.iter()
@@ -80,25 +144,29 @@ impl<'a> CheckCtx<'a> {
 	}
 
 	#[inline]
-	pub fn sym_name(&self, sym: Symbol) -> &'a str {
+	pub(super) fn sym_name(&self, sym: Symbol) -> &'a str {
 		self.ast.resolve(sym)
 	}
 
 	#[inline]
-	pub fn ty_name(&self, id: TypeId) -> String {
-		self.resolved.types.display(id, self.ast)
+	pub(super) fn ty_name(&self, id: TypeId) -> String {
+		self.env.types.display(id, self.ast)
 	}
 
-	pub fn resolve_type_ann(&mut self, ann: &TypeAnn) -> TypeId {
-		let resolved = &mut *self.resolved;
+	#[inline]
+	pub(super) fn record_ident_access(&mut self, expr_id: ExprId, access: VarAccess) {
+		self.ident_access[expr_id] = Some(access);
+	}
+
+	pub(super) fn resolve_ann(&mut self, ann: &TypeAnn) -> TypeId {
 		let (structs, enums, interfaces, pool) = (
-			&resolved.struct_defs,
-			&resolved.enum_defs,
-			&resolved.interface_defs,
-			&mut resolved.types,
+			&self.env.struct_defs,
+			&self.env.enum_defs,
+			&self.env.interface_defs,
+			&mut self.env.types,
 		);
 
-		types::resolve_type_ann(
+		resolve_type_ann(
 			self.ast,
 			ann,
 			&|sym| {
@@ -113,13 +181,8 @@ impl<'a> CheckCtx<'a> {
 				}
 			},
 			pool,
-			self.errors,
+			&mut self.errors,
 		)
-	}
-
-	#[inline]
-	pub fn record_ident_access(&mut self, expr_id: crate::frontend::ast::ExprId, access: VarAccess) {
-		self.resolved.ident_access[expr_id] = Some(access);
 	}
 
 	fn check_callable_body(&mut self, decl: &FnDecl, sig: &FnSigInfo, self_ty: Option<TypeId>) {
@@ -165,46 +228,7 @@ impl<'a> CheckCtx<'a> {
 pub(in crate::frontend::semantic) fn check_program(
 	ast: &AstRepo,
 	program: &Program,
-	resolved: &mut ResolvedModule,
-	errors: &mut Vec<SemaError>,
-) {
-	let mut ctx = CheckCtx::new(ast, resolved, errors);
-
-	for &item_id in &program.items {
-		match &ast[item_id].kind {
-			ItemKind::Fn(decl) => {
-				let Some(sig) = ctx.resolved.fn_sigs.get(&decl.name).cloned() else {
-					continue;
-				};
-				if sig.span != decl.span {
-					continue;
-				}
-				ctx.check_callable_body(decl, &sig, None);
-			}
-			ItemKind::Impl(impl_decl) => {
-				let Some(impl_info) = ctx
-					.resolved
-					.impl_blocks
-					.iter()
-					.find(|info| info.span == impl_decl.span)
-					.cloned()
-				else {
-					continue;
-				};
-
-				for method in &impl_decl.methods {
-					let Some(sig) = impl_info.methods.get(&method.name) else {
-						continue;
-					};
-					if sig.span != method.span {
-						continue;
-					}
-					let has_self = matches!(method.params.first(), Some(Param::SelfParam { .. }));
-					let self_ty = has_self.then_some(impl_info.target_ty);
-					ctx.check_callable_body(method, sig, self_ty);
-				}
-			}
-			_ => {}
-		}
-	}
+	env: SymbolEnv,
+) -> (CheckedModule, Vec<SemaError>) {
+	Checker::new(ast, env).run(program)
 }

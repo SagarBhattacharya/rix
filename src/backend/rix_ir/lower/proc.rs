@@ -8,11 +8,11 @@ use crate::backend::rix_ir::{
 	BlockId, RixBasicBlock, RixInstr, RixModule, RixPhi, RixProcedure, RixTerm, ValueId,
 };
 use crate::frontend::ast::{AstRepo, Symbol};
-use crate::frontend::semantic::tables::ResolvedModule;
+use crate::frontend::semantic::check::types::CheckedModule;
 
 pub struct RixProcedureBuilder<'a> {
 	pub(super) ast: &'a AstRepo,
-	pub(super) resolved: &'a ResolvedModule,
+	pub(super) resolved: &'a CheckedModule,
 	pub(super) module: &'a mut RixModule,
 	pub(super) name: String,
 	pub(super) params: Vec<ValueId>,
@@ -26,7 +26,7 @@ pub struct RixProcedureBuilder<'a> {
 impl<'a> RixProcedureBuilder<'a> {
 	pub fn new(
 		ast: &'a AstRepo,
-		resolved: &'a ResolvedModule,
+		resolved: &'a CheckedModule,
 		module: &'a mut RixModule,
 		name: String,
 	) -> Self {

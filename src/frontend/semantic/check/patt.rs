@@ -1,14 +1,16 @@
 use rustc_hash::FxHashSet;
-use crate::frontend::ast::{
-	EnumInitPayload, EnumPatternPayload, ExprId,
-	FieldInit, MatchArm, PatternId, PatternKind, Span, Symbol,
-};
-use crate::frontend::semantic::check::{CheckCtx, LocalBinding};
-use crate::frontend::semantic::tables::{SemaError, VariantShape};
-use crate::frontend::semantic::types::{TypeId, TypeKind};
-use crate::FxIndexMap;
 
-impl CheckCtx<'_> {
+use crate::FxIndexMap;
+use crate::frontend::ast::{
+	EnumInitPayload, EnumPatternPayload, ExprId, FieldInit, MatchArm, PatternId, PatternKind, Span,
+	Symbol,
+};
+use crate::frontend::semantic::check::{Checker, LocalBinding};
+use crate::frontend::semantic::collect::syms::VariantShape;
+use crate::frontend::semantic::collect::types::{TypeId, TypeKind};
+use crate::frontend::semantic::SemaError;
+
+impl Checker<'_> {
 	pub(super) fn check_enum_init(
 		&mut self,
 		span: Span,
@@ -19,7 +21,7 @@ impl CheckCtx<'_> {
 		let enum_str = self.sym_name(enum_name);
 		let var_str = self.sym_name(variant);
 
-		let Some(enum_info) = self.resolved.enum_defs.get(&enum_name).cloned() else {
+		let Some(enum_info) = self.env.enum_defs.get(&enum_name).cloned() else {
 			self.check_enum_payload_exprs(payload);
 			self.errors.push(SemaError::new(
 				format!("undefined enum `{enum_str}`"),
@@ -28,7 +30,7 @@ impl CheckCtx<'_> {
 			return TypeId::UNKNOWN;
 		};
 
-		let enum_ty = self.resolved.types.intern_enum(enum_info.enum_id, enum_name);
+		let enum_ty = self.env.types.intern_enum(enum_info.enum_id, enum_name);
 
 		let Some(var_info) = enum_info.variants.get(&variant) else {
 			self.check_enum_payload_exprs(payload);
@@ -54,7 +56,7 @@ impl CheckCtx<'_> {
 				}
 				for (&expr_id, &expected) in exprs.iter().zip(expected_tys) {
 					let actual = self.check_expr(expr_id);
-					if !self.resolved.is_assignable(expected, actual) {
+					if !self.env.is_assignable(expected, actual) {
 						self.errors.push(SemaError::new(
 							format!(
 								"mismatched variant payload: expected `{}`, found `{}`",
@@ -110,9 +112,7 @@ impl CheckCtx<'_> {
 	) {
 		let enum_str = self.sym_name(enum_name);
 		let var_str = self.sym_name(variant);
-		let mut seen = FxHashSet::with_capacity_and_hasher(
-			inits.len(), Default::default()
-		);
+		let mut seen = FxHashSet::with_capacity_and_hasher(inits.len(), Default::default());
 
 		for init in inits {
 			let val_ty = self.check_expr(init.value);
@@ -131,7 +131,7 @@ impl CheckCtx<'_> {
 				));
 				continue;
 			}
-			if !self.resolved.is_assignable(expected_ty, val_ty) {
+			if !self.env.is_assignable(expected_ty, val_ty) {
 				self.errors.push(SemaError::new(
 					format!(
 						"mismatched type for field `{field_str}`: expected `{}`, found `{}`",
@@ -191,7 +191,7 @@ impl CheckCtx<'_> {
 		}
 
 		let exhaustive = self.verify_exhaustiveness(match_span, scrutinee_ty, arms);
-		self.resolved.exhaustive_matches[match_id] = exhaustive;
+		self.exhaustive_matches[match_id] = exhaustive;
 
 		unified_body_ty.unwrap_or(TypeId::UNKNOWN)
 	}
@@ -238,14 +238,14 @@ impl CheckCtx<'_> {
 
 			PatternKind::Struct { name, fields } => {
 				let struct_str = self.sym_name(*name);
-				let Some(info) = self.resolved.struct_defs.get(name).cloned() else {
+				let Some(info) = self.env.struct_defs.get(name).cloned() else {
 					self.errors.push(SemaError::new(
 						format!("undefined struct `{struct_str}` in pattern"),
 						pattern.span,
 					));
 					return;
 				};
-				if let TypeKind::Struct(expected_id) = self.resolved.types.kind(expected_ty)
+				if let TypeKind::Struct(expected_id) = self.env.types.kind(expected_ty)
 					&& expected_id != info.type_id
 				{
 					self.errors.push(SemaError::new(
@@ -292,14 +292,14 @@ impl CheckCtx<'_> {
 			} => {
 				let enum_str = self.sym_name(*enum_name);
 				let var_str = self.sym_name(*variant);
-				let Some(enum_info) = self.resolved.enum_defs.get(enum_name).cloned() else {
+				let Some(enum_info) = self.env.enum_defs.get(enum_name).cloned() else {
 					self.errors.push(SemaError::new(
 						format!("undefined enum `{enum_str}` in pattern"),
 						pattern.span,
 					));
 					return;
 				};
-				if let TypeKind::Enum(expected_id) = self.resolved.types.kind(expected_ty)
+				if let TypeKind::Enum(expected_id) = self.env.types.kind(expected_ty)
 					&& expected_id != enum_info.enum_id
 				{
 					self.errors.push(SemaError::new(
@@ -401,10 +401,10 @@ impl CheckCtx<'_> {
 			arms.iter()
 				.find_map(|arm| match &self.ast[arm.pattern].kind {
 					PatternKind::Enum { enum_name, .. } => self
-						.resolved
+						.env
 						.enum_defs
 						.get(enum_name)
-						.map(|e| self.resolved.types.intern_enum(e.enum_id, *enum_name)),
+						.map(|e| self.env.types.intern_enum(e.enum_id, *enum_name)),
 					_ => None,
 				})
 				.unwrap_or(TypeId::UNKNOWN)
@@ -412,10 +412,10 @@ impl CheckCtx<'_> {
 			scrutinee_ty
 		};
 
-		match self.resolved.types.kind(effective_ty) {
+		match self.env.types.kind(effective_ty) {
 			TypeKind::Enum(enum_id) => {
 				let Some((enum_sym, enum_info)) = self
-					.resolved
+					.env
 					.enum_defs
 					.iter()
 					.find(|(_, info)| info.enum_id == enum_id)

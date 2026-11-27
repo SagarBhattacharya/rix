@@ -7,7 +7,7 @@ use rix::backend::rix_ir::lower::RixModuleBuilder;
 use rix::diag::DiagBag;
 use rix::frontend::ast::AstRepo;
 use rix::frontend::parser::engine::Parser;
-use rix::frontend::semantic;
+use rix::frontend::{parse_source, semantic};
 
 #[test]
 fn run_all_examples() {
@@ -85,12 +85,9 @@ fn build_runtime_lib(manifest_dir: &Path) -> PathBuf {
 }
 
 fn compile_example(work_dir: &Path, runtime_lib: &Path, slug: &str, src: &str) -> PathBuf {
-	let mut ast = AstRepo::new();
 	let mut diag = DiagBag::new();
-
-	let mut parser = Parser::from_source(src, &mut ast, &mut diag);
-	let program = parser.parse_program();
-	let resolved = semantic::analyze(&ast, &program, &mut diag);
+	let parsed = parse_source(src, &mut diag);
+	let checked = semantic::analyze(&parsed, &mut diag);
 
 	assert!(
 		!diag.has_errors(),
@@ -98,7 +95,7 @@ fn compile_example(work_dir: &Path, runtime_lib: &Path, slug: &str, src: &str) -
 		diag.items()
 	);
 
-	let ir_module = RixModuleBuilder::new().lower(&ast, &resolved, &program);
+	let ir_module = RixModuleBuilder::new().lower(&parsed, &checked);
 	let qbe_il = emit_qbe(&ir_module);
 
 	let ssa_path = work_dir.join(format!("{slug}.ssa"));

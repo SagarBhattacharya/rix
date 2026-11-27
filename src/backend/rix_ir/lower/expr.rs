@@ -4,8 +4,8 @@ use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::utils::Binding;
 use crate::backend::rix_ir::{IrBinOp, IrUnaryOp, RixInstr, ValueId};
 use crate::frontend::ast::{AssignOp, BinaryOp, EnumInitPayload, ExprId, ExprKind, Symbol, UnaryOp};
-use crate::frontend::semantic::tables::Callee;
-use crate::frontend::semantic::types::TypeId;
+use crate::frontend::semantic::collect::types::TypeId;
+use crate::frontend::semantic::check::types::Callee;
 
 impl RixProcedureBuilder<'_> {
 	pub(super) fn lower_expr(&mut self, expr_id: ExprId) -> ValueId {

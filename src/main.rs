@@ -10,9 +10,7 @@ use thiserror::Error;
 use rix::backend::codegen::emit_qbe;
 use rix::backend::rix_ir::lower::RixModuleBuilder;
 use rix::diag::{DiagBag, Diagnostic, Severity};
-use rix::frontend::ast::AstRepo;
-use rix::frontend::parser::engine::Parser;
-use rix::frontend::semantic;
+use rix::frontend::{parse_source, semantic};
 
 #[derive(CliParser)]
 #[command(name = "rix", about = "The rix programming language compiler")]
@@ -143,22 +141,16 @@ fn compile_source(
 	emit_ir: bool,
 	emit_ssa: bool,
 ) -> Result<PathBuf, CompileError> {
-	let mut ast = AstRepo::new();
 	let mut diag = DiagBag::new();
-
-	let mut parser = Parser::from_source(src, &mut ast, &mut diag);
-	let program = parser.parse_program();
-
-	// Run semantic analysis even if parse errors occurred so independent
-	// errors across valid items are reported together, then abort if any error exists.
-	let resolved = semantic::analyze(&ast, &program, &mut diag);
+	let parsed = parse_source(src, &mut diag);
+	let checked = semantic::analyze(&parsed, &mut diag);
 
 	if diag.has_errors() {
 		render_diagnostics(filename, src, diag.items());
 		return Err(CompileError::DiagnosticsFailed(diag.error_count()));
 	}
 
-	let ir_module = RixModuleBuilder::new().lower(&ast, &resolved, &program);
+	let ir_module = RixModuleBuilder::new().lower(&parsed, &checked);
 
 	if emit_ir {
 		println!("=== Core SSA IR ({slug}) ===\n{ir_module}");

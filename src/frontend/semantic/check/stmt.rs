@@ -1,9 +1,10 @@
 use crate::frontend::ast::{AssignOp, Block, ExprId, ExprKind, StmtId, StmtKind};
-use crate::frontend::semantic::check::{CheckCtx, LocalBinding};
-use crate::frontend::semantic::tables::{SemaError, VarAccess};
-use crate::frontend::semantic::types::{TypeId, TypeKind};
+use crate::frontend::semantic::check::types::VarAccess;
+use crate::frontend::semantic::check::{Checker, LocalBinding};
+use crate::frontend::semantic::collect::types::{TypeId, TypeKind};
+use crate::frontend::semantic::SemaError;
 
-impl CheckCtx<'_> {
+impl Checker<'_> {
 	pub(super) fn check_block(&mut self, block: &Block) -> TypeId {
 		self.push_scope();
 		for &stmt_id in &block.stmts {
@@ -29,8 +30,8 @@ impl CheckCtx<'_> {
 				let init_ty = self.check_expr(*init);
 				let declared_ty = match type_ann {
 					Some(ann) => {
-						let ann_ty = self.resolve_type_ann(ann);
-						if !self.resolved.is_assignable(ann_ty, init_ty) {
+						let ann_ty = self.resolve_ann(ann);
+						if !self.env.is_assignable(ann_ty, init_ty) {
 							self.errors.push(SemaError::new(
 								format!(
 									"mismatched types: expected `{}`, found `{}`",
@@ -61,7 +62,7 @@ impl CheckCtx<'_> {
 				}
 
 				if *is_final {
-					self.resolved.decl_access[stmt_id] = Some(VarAccess::Immutable);
+					self.decl_access[stmt_id] = Some(VarAccess::Immutable);
 					self.bind(
 						*name,
 						LocalBinding::Immutable {
@@ -70,7 +71,7 @@ impl CheckCtx<'_> {
 						},
 					);
 				} else {
-					self.resolved.decl_access[stmt_id] = Some(VarAccess::Mutable);
+					self.decl_access[stmt_id] = Some(VarAccess::Mutable);
 					self.bind(
 						*name,
 						LocalBinding::Mutable {
@@ -132,7 +133,7 @@ impl CheckCtx<'_> {
 				body,
 			} => {
 				let iter_ty = self.check_expr(*iter);
-				let elem_ty = match self.resolved.types.kind(iter_ty) {
+				let elem_ty = match self.env.types.kind(iter_ty) {
 					TypeKind::List(elem) => elem,
 					TypeKind::Unknown => TypeId::UNKNOWN,
 					_ => {
@@ -170,8 +171,8 @@ impl CheckCtx<'_> {
 			ExprKind::Ident(name) => match self.resolve(*name) {
 				Some(LocalBinding::Mutable { ty, .. }) => {
 					self.record_ident_access(target_id, VarAccess::Mutable);
-					self.resolved.set_type(target_id, ty);
-					if !self.resolved.is_assignable(ty, val_ty) {
+					self.expr_types[target_id] = ty;
+					if !self.env.is_assignable(ty, val_ty) {
 						self.errors.push(SemaError::new(
 							format!(
 								"cannot assign `{}` to variable `{}` of type `{}`",
@@ -202,7 +203,7 @@ impl CheckCtx<'_> {
 
 			ExprKind::FieldAccess { .. } => {
 				let field_ty = self.check_expr(target_id);
-				if !self.resolved.is_assignable(field_ty, val_ty) {
+				if !self.env.is_assignable(field_ty, val_ty) {
 					self.errors.push(SemaError::new(
 						format!(
 							"cannot assign `{}` to field of type `{}`",
@@ -216,8 +217,8 @@ impl CheckCtx<'_> {
 
 			ExprKind::Index { object, index } => {
 				let elem_ty = self.check_index(target.span, *object, *index);
-				self.resolved.set_type(target_id, elem_ty);
-				if !self.resolved.is_assignable(elem_ty, val_ty) {
+				self.expr_types[target_id] = elem_ty;
+				if !self.env.is_assignable(elem_ty, val_ty) {
 					self.errors.push(SemaError::new(
 						format!(
 							"cannot assign `{}` to list element of type `{}`",
@@ -230,7 +231,6 @@ impl CheckCtx<'_> {
 			}
 
 			_ => {
-				// Invalid lvalue already reported by parser; still check subexpressions.
 				self.check_expr(target_id);
 			}
 		}

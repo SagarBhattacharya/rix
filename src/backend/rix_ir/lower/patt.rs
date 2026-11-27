@@ -4,7 +4,7 @@ use rix_abi::{InternalFn, Tagged};
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::{BlockId, IrBinOp, RixInstr, RixPhi, RixTerm, ValueId};
 use crate::frontend::ast::{EnumInitPayload, EnumPatternPayload, ExprId, MatchArm, PatternId, PatternKind, Symbol};
-use crate::frontend::semantic::tables::VariantShape;
+use crate::frontend::semantic::collect::syms::VariantShape;
 
 impl RixProcedureBuilder<'_> {
 	pub(super) fn lower_enum_init(

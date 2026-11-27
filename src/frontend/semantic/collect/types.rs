@@ -1,5 +1,5 @@
 use crate::frontend::ast::{AstRepo, Symbol, TypeAnn};
-use crate::frontend::semantic::tables::SemaError;
+use crate::frontend::semantic::SemaError;
 use crate::FxIndexSet;
 
 /// Dense, `Copy` handle to an interned type stored inside a [`TypePool`].
@@ -116,7 +116,7 @@ impl TypePool {
 			.expect("invalid TypeId")
 	}
 
-	/// Checks structural equality/variance (interface conformance is checked via `ResolvedModule`).
+	/// Checks structural equality/variance (interface conformance is checked via `SymbolEnv`).
 	pub fn is_assignable(&self, expected: TypeId, actual: TypeId) -> bool {
 		if expected == actual || expected == TypeId::UNKNOWN || actual == TypeId::UNKNOWN {
 			return true;
@@ -240,7 +240,7 @@ where
 	}
 }
 
-pub fn reject_type_args(ast: &AstRepo, ann: &TypeAnn, errors: &mut Vec<SemaError>) {
+fn reject_type_args(ast: &AstRepo, ann: &TypeAnn, errors: &mut Vec<SemaError>) {
 	if !ann.args.is_empty() {
 		errors.push(SemaError::new(
 			format!("type `{}` does not take type arguments", ast.resolve(ann.name)),

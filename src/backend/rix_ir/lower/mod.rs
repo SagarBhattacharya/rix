@@ -1,11 +1,13 @@
 use rix_abi::{HeapKind, Mangler};
 
+use crate::FxIndexSet;
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::{ItableLayout, RixModule, RixProcedure, RixTerm};
-use crate::frontend::ast::{AstRepo, FnDecl, ItemKind, Param, Program, Symbol};
-use crate::frontend::semantic::tables::{ImplInfo, ResolvedModule};
-use crate::frontend::semantic::types::TypeKind;
-use crate::FxIndexSet;
+use crate::frontend::ast::{AstRepo, FnDecl, ItemKind, Param, Symbol};
+use crate::frontend::ParsedUnit;
+use crate::frontend::semantic::check::types::CheckedModule;
+use crate::frontend::semantic::collect::syms::ImplInfo;
+use crate::frontend::semantic::collect::types::TypeKind;
 
 mod proc;
 mod expr;
@@ -32,42 +34,41 @@ impl RixModuleBuilder {
 
 	pub fn lower(
 		mut self,
-		ast: &AstRepo,
-		resolved: &ResolvedModule,
-		program: &Program,
+		parsed_unit: &ParsedUnit,
+		resolved: &CheckedModule
 	) -> RixModule {
 		self.module.structs = resolved.struct_layouts.clone();
-		self.module.itables = build_itables(ast, resolved);
+		self.module.itables = build_itables(&parsed_unit.ast, resolved);
 
-		let self_sym = ast.lookup("self");
+		let self_sym = parsed_unit.ast.lookup("self");
 
-		for &item_id in &program.items {
-			match &ast[item_id].kind {
+		for &item_id in &parsed_unit.program.items {
+			match &parsed_unit.ast[item_id].kind {
 				ItemKind::Fn(decl) => {
 					let proc = self.lower_fn(
-						ast,
+						&parsed_unit.ast,
 						resolved,
 						decl,
-						ast.resolve(decl.name).to_string(),
+						parsed_unit.ast.resolve(decl.name).to_string(),
 						None,
 					);
 					self.module.functions.push(proc);
 				}
 				ItemKind::Impl(impl_decl) => {
-					let target_str = ast.resolve(impl_decl.target_type);
+					let target_str = parsed_unit.ast.resolve(impl_decl.target_type);
 
 					for method in &impl_decl.methods {
-						let method_str = ast.resolve(method.name);
+						let method_str = parsed_unit.ast.resolve(method.name);
 						let mangled_name = match impl_decl.interface_name {
 							Some(iface_sym) => Mangler::impl_method_id(
 								target_str,
-								ast.resolve(iface_sym),
+								parsed_unit.ast.resolve(iface_sym),
 								method_str,
 							)
 								.to_string(),
 							None => Mangler::inherent_method_id(target_str, method_str).to_string(),
 						};
-						let proc = self.lower_fn(ast, resolved, method, mangled_name, self_sym);
+						let proc = self.lower_fn(&parsed_unit.ast, resolved, method, mangled_name, self_sym);
 						self.module.functions.push(proc);
 					}
 				}
@@ -81,7 +82,7 @@ impl RixModuleBuilder {
 	fn lower_fn(
 		&mut self,
 		ast: &AstRepo,
-		resolved: &ResolvedModule,
+		resolved: &CheckedModule,
 		decl: &FnDecl,
 		proc_name: String,
 		self_sym: Option<Symbol>,
@@ -111,7 +112,7 @@ impl RixModuleBuilder {
 	}
 }
 
-fn build_itables(ast: &AstRepo, resolved: &ResolvedModule) -> Vec<ItableLayout> {
+fn build_itables(ast: &AstRepo, resolved: &CheckedModule) -> Vec<ItableLayout> {
 	resolved
 		.impl_blocks
 		.iter()
@@ -121,7 +122,7 @@ fn build_itables(ast: &AstRepo, resolved: &ResolvedModule) -> Vec<ItableLayout> 
 
 fn lower_itable(
 	ast: &AstRepo,
-	resolved: &ResolvedModule,
+	resolved: &CheckedModule,
 	imp: &ImplInfo,
 ) -> Option<ItableLayout> {
 	let (heap_kind, concrete_type_id) = match resolved.types.kind(imp.target_ty) {
