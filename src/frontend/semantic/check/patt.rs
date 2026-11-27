@@ -189,7 +189,7 @@ impl CheckCtx<'_> {
 		}
 
 		let exhaustive = self.verify_exhaustiveness(match_span, scrutinee_ty, arms);
-		self.resolved.exhaustive_matches[match_id.index()] = exhaustive;
+		self.resolved.exhaustive_matches[match_id] = exhaustive;
 
 		unified_body_ty.unwrap_or(TypeId::UNKNOWN)
 	}

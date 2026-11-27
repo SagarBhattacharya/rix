@@ -252,7 +252,7 @@ impl CheckCtx<'_> {
 		if self.resolved.enum_defs.contains_key(&qualifier) {
 			let payload = EnumInitPayload::Tuple(args.to_vec());
 			let ty = self.check_enum_init(span, qualifier, member, &payload);
-			self.resolved.call_targets[expr_id.index()] = Some(Callee::EnumVariantTuple {
+			self.resolved.call_targets[expr_id] = Some(Callee::EnumVariantTuple {
 				enum_name: qualifier,
 				variant: member,
 			});
@@ -281,7 +281,7 @@ impl CheckCtx<'_> {
 		if let Some(sig) = self.resolved.assoc_fns.get(&(target_ty, member)).cloned() {
 			let full_name = format!("{qual_str}::{member_str}");
 			self.verify_call_args(span, &full_name, &sig.params, sig.span, args, &arg_types);
-			self.resolved.call_targets[expr_id.index()] = Some(Callee::AssocFn {
+			self.resolved.call_targets[expr_id] = Some(Callee::AssocFn {
 				target_type: qualifier,
 				method: member,
 			});
@@ -316,7 +316,7 @@ impl CheckCtx<'_> {
 
 		// 1. Gradually typed (`Unknown`) receiver: unified dynamic duck dispatch.
 		if recv_ty == TypeId::UNKNOWN {
-			self.resolved.call_targets[call_id.index()] = Some(Callee::DuckMethod { method });
+			self.resolved.call_targets[call_id] = Some(Callee::DuckMethod { method });
 			return TypeId::UNKNOWN;
 		}
 
@@ -355,7 +355,7 @@ impl CheckCtx<'_> {
 				));
 			}
 
-			self.resolved.call_targets[call_id.index()] = Some(Callee::Method(intrinsic));
+			self.resolved.call_targets[call_id] = Some(Callee::Method(intrinsic));
 			return ret_ty;
 		}
 
@@ -381,7 +381,7 @@ impl CheckCtx<'_> {
 			};
 
 			self.verify_call_args(call_span, method_name, &m_info.params, m_info.span, args, &arg_types);
-			self.resolved.call_targets[call_id.index()] = Some(Callee::InterfaceMethod {
+			self.resolved.call_targets[call_id] = Some(Callee::InterfaceMethod {
 				interface_id: iface_id,
 				slot_idx: m_info.slot_idx,
 				method,
@@ -404,7 +404,7 @@ impl CheckCtx<'_> {
 					.map(|imp| imp.target_type)
 					.expect("inherent method must have an owning impl block");
 				self.verify_call_args(call_span, method_name, &sig.params, sig.span, args, &arg_types);
-				self.resolved.call_targets[call_id.index()] = Some(Callee::StaticMethod {
+				self.resolved.call_targets[call_id] = Some(Callee::StaticMethod {
 					target_type,
 					interface_name: None,
 					method,
@@ -438,7 +438,7 @@ impl CheckCtx<'_> {
 				[imp] => {
 					let sig = &imp.methods[&method];
 					self.verify_call_args(call_span, method_name, &sig.params, sig.span, args, &arg_types);
-					self.resolved.call_targets[call_id.index()] = Some(Callee::StaticMethod {
+					self.resolved.call_targets[call_id] = Some(Callee::StaticMethod {
 						target_type: imp.target_type,
 						interface_name: imp.interface_name,
 						method,
@@ -539,7 +539,7 @@ impl CheckCtx<'_> {
 					call_span,
 				));
 			}
-			self.resolved.call_targets[call_id.index()] = Some(Callee::Builtin(builtin));
+			self.resolved.call_targets[call_id] = Some(Callee::Builtin(builtin));
 			return TypeId::UNIT;
 		}
 
@@ -553,7 +553,7 @@ impl CheckCtx<'_> {
 
 		self.verify_call_args(call_span, fn_name, &sig.params, sig.span, args, &arg_types);
 
-		self.resolved.call_targets[call_id.index()] = Some(Callee::User(fn_sym));
+		self.resolved.call_targets[call_id] = Some(Callee::User(fn_sym));
 		sig.ret_type
 	}
 

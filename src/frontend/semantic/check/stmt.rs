@@ -61,7 +61,7 @@ impl CheckCtx<'_> {
 				}
 
 				if *is_final {
-					self.resolved.decl_access[stmt_id.index()] = Some(VarAccess::Immutable);
+					self.resolved.decl_access[stmt_id] = Some(VarAccess::Immutable);
 					self.bind(
 						*name,
 						LocalBinding::Immutable {
@@ -70,7 +70,7 @@ impl CheckCtx<'_> {
 						},
 					);
 				} else {
-					self.resolved.decl_access[stmt_id.index()] = Some(VarAccess::Mutable);
+					self.resolved.decl_access[stmt_id] = Some(VarAccess::Mutable);
 					self.bind(
 						*name,
 						LocalBinding::Mutable {

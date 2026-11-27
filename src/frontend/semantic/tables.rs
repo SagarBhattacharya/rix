@@ -1,7 +1,7 @@
 use indexmap::IndexMap;
 use rix_abi::{BuiltinFn, IntrinsicMethod};
 use std::collections::{HashMap, HashSet};
-
+use typed_index_collections::{ti_vec, TiVec};
 use crate::backend::rix_ir::StructLayout;
 use crate::frontend::ast::{AstRepo, ExprId, Span, StmtId, Symbol};
 use crate::frontend::semantic::types::{NominalKind, TypeId, TypeKind, TypePool};
@@ -157,16 +157,16 @@ pub struct ResolvedModule {
 	pub implemented_interfaces: HashSet<(TypeId, u32)>,
 	pub fn_sigs: HashMap<Symbol, FnSigInfo>,
 
-	/// Indexed by `ExprId::index()`.
-	pub expr_types: Vec<TypeId>,
-	/// Indexed by `ExprId::index()` for `ExprKind::Ident` reads/writes.
-	pub ident_access: Vec<Option<VarAccess>>,
-	/// Indexed by `StmtId::index()` for `StmtKind::VarDecl` bindings.
-	pub decl_access: Vec<Option<VarAccess>>,
-	/// Indexed by `ExprId::index()` for `Call`, `MethodCall`, and `PathCall`.
-	pub call_targets: Vec<Option<Callee>>,
-	/// Indexed by `ExprId::index()` for `ExprKind::Match` (`true` = proven exhaustive).
-	pub exhaustive_matches: Vec<bool>,
+	/// Indexed by `ExprId`.
+	pub expr_types: TiVec<ExprId, TypeId>,
+	/// Indexed by `ExprId` for `ExprKind::Ident` reads/writes.
+	pub ident_access: TiVec<ExprId, Option<VarAccess>>,
+	/// Indexed by `StmtId` for `StmtKind::VarDecl` bindings.
+	pub decl_access: TiVec<StmtId, Option<VarAccess>>,
+	/// Indexed by `ExprId` for `Call`, `MethodCall`, and `PathCall`.
+	pub call_targets: TiVec<ExprId, Option<Callee>>,
+	/// Indexed by `ExprId` for `ExprKind::Match` (`true` = proven exhaustive).
+	pub exhaustive_matches: TiVec<ExprId, bool>,
 }
 
 impl ResolvedModule {
@@ -185,11 +185,11 @@ impl ResolvedModule {
 			assoc_fns: HashMap::new(),
 			implemented_interfaces: HashSet::new(),
 			fn_sigs: HashMap::new(),
-			expr_types: vec![TypeId::UNKNOWN; exprs],
-			ident_access: vec![None; exprs],
-			decl_access: vec![None; stmts],
-			call_targets: vec![None; exprs],
-			exhaustive_matches: vec![false; exprs],
+			expr_types: ti_vec![TypeId::UNKNOWN; exprs],
+			ident_access: ti_vec![None; exprs],
+			decl_access: ti_vec![None; stmts],
+			call_targets: ti_vec![None; exprs],
+			exhaustive_matches: ti_vec![false; exprs],
 		}
 	}
 
@@ -209,32 +209,32 @@ impl ResolvedModule {
 
 	#[inline]
 	pub fn type_of(&self, id: ExprId) -> TypeId {
-		self.expr_types[id.index()]
+		self.expr_types[id]
 	}
 
 	#[inline]
 	pub fn set_type(&mut self, id: ExprId, ty: TypeId) {
-		self.expr_types[id.index()] = ty;
+		self.expr_types[id] = ty;
 	}
 
 	#[inline]
 	pub fn access_of_expr(&self, id: ExprId) -> Option<VarAccess> {
-		self.ident_access[id.index()]
+		self.ident_access[id]
 	}
 
 	#[inline]
 	pub fn access_of_stmt(&self, id: StmtId) -> Option<VarAccess> {
-		self.decl_access[id.index()]
+		self.decl_access[id]
 	}
 
 	#[inline]
 	pub fn callee_of(&self, id: ExprId) -> Option<&Callee> {
-		self.call_targets[id.index()].as_ref()
+		self.call_targets[id].as_ref()
 	}
 
 	#[inline]
 	pub fn is_match_exhaustive(&self, id: ExprId) -> bool {
-		self.exhaustive_matches[id.index()]
+		self.exhaustive_matches[id]
 	}
 
 	/// Looks up a registered struct, enum, or interface by its interned symbol.

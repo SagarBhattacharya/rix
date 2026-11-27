@@ -11,6 +11,7 @@ logos = "0.16.1"
 qbe = "4.0.0"
 thiserror = "2.0.21"
 lasso = "0.7.3"
+typed-index-collections = "3.5.0"
 rix-abi = { path = "rix-abi" }
 
 [workspace]

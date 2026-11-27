@@ -1,5 +1,6 @@
 use std::ops::Index;
 use lasso::{Rodeo, Spur};
+use typed_index_collections::TiVec;
 
 use crate::frontend::ast::{
 	Expr, ExprKind, Item, ItemKind,
@@ -41,6 +42,23 @@ macro_rules! define_node_id {
 				self.0 as usize
 			}
 		}
+
+		impl From<usize> for $name {
+			#[inline]
+			fn from(idx: usize) -> Self {
+				Self(
+					u32::try_from(idx)
+						.expect(concat!(stringify!($name), " arena overflow"))
+				)
+			}
+		}
+
+		impl From<$name> for usize {
+			#[inline]
+			fn from(id: $name) -> usize {
+				id.0 as usize
+			}
+		}
 	};
 }
 
@@ -52,10 +70,10 @@ define_node_id!(PatternId);
 #[derive(Debug, Default, Clone)]
 pub struct AstRepo {
 	interner: Rodeo,
-	items: Vec<Item>,
-	stmts: Vec<Stmt>,
-	exprs: Vec<Expr>,
-	patterns: Vec<Pattern>,
+	items: TiVec<ItemId, Item>,
+	stmts: TiVec<StmtId, Stmt>,
+	exprs: TiVec<ExprId, Expr>,
+	patterns: TiVec<PatternId, Pattern>,
 }
 
 impl AstRepo {
@@ -80,30 +98,22 @@ impl AstRepo {
 
 	#[inline]
 	pub fn alloc_item(&mut self, kind: ItemKind, span: Span) -> ItemId {
-		let id = ItemId(self.items.len() as u32);
-		self.items.push(Item { kind, span });
-		id
+		self.items.push_and_get_key(Item { kind, span })
 	}
 
 	#[inline]
 	pub fn alloc_stmt(&mut self, kind: StmtKind, span: Span) -> StmtId {
-		let id = StmtId(self.stmts.len() as u32);
-		self.stmts.push(Stmt { kind, span });
-		id
+		self.stmts.push_and_get_key(Stmt { kind, span })
 	}
 
 	#[inline]
 	pub fn alloc_expr(&mut self, kind: ExprKind, span: Span) -> ExprId {
-		let id = ExprId(self.exprs.len() as u32);
-		self.exprs.push(Expr { kind, span });
-		id
+		self.exprs.push_and_get_key(Expr { kind, span })
 	}
 
 	#[inline]
 	pub fn alloc_pattern(&mut self, kind: PatternKind, span: Span) -> PatternId {
-		let id = PatternId(self.patterns.len() as u32);
-		self.patterns.push(Pattern { kind, span });
-		id
+		self.patterns.push_and_get_key(Pattern { kind, span })
 	}
 
 	#[inline]
@@ -132,7 +142,7 @@ impl Index<ItemId> for AstRepo {
 
 	#[inline]
 	fn index(&self, id: ItemId) -> &Self::Output {
-		&self.items[id.index()]
+		&self.items[id]
 	}
 }
 
@@ -141,7 +151,7 @@ impl Index<StmtId> for AstRepo {
 
 	#[inline]
 	fn index(&self, id: StmtId) -> &Self::Output {
-		&self.stmts[id.index()]
+		&self.stmts[id]
 	}
 }
 
@@ -150,7 +160,7 @@ impl Index<ExprId> for AstRepo {
 
 	#[inline]
 	fn index(&self, id: ExprId) -> &Self::Output {
-		&self.exprs[id.index()]
+		&self.exprs[id]
 	}
 }
 
@@ -159,6 +169,6 @@ impl Index<PatternId> for AstRepo {
 
 	#[inline]
 	fn index(&self, id: PatternId) -> &Self::Output {
-		&self.patterns[id.index()]
+		&self.patterns[id]
 	}
 }

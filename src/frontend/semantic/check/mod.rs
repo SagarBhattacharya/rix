@@ -119,7 +119,7 @@ impl<'a> CheckCtx<'a> {
 
 	#[inline]
 	pub fn record_ident_access(&mut self, expr_id: crate::frontend::ast::ExprId, access: VarAccess) {
-		self.resolved.ident_access[expr_id.index()] = Some(access);
+		self.resolved.ident_access[expr_id] = Some(access);
 	}
 
 	fn check_callable_body(&mut self, decl: &FnDecl, sig: &FnSigInfo, self_ty: Option<TypeId>) {
