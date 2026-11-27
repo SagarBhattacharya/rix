@@ -1,6 +1,7 @@
 use indexmap::IndexSet;
 
-use crate::frontend::ast::{AstRepo, Symbol};
+use crate::frontend::ast::{AstRepo, Symbol, TypeAnn};
+use crate::frontend::semantic::tables::SemaError;
 
 /// Dense, `Copy` handle to an interned type stored inside a [`TypePool`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -162,5 +163,89 @@ impl TypePool {
 impl Default for TypePool {
 	fn default() -> Self {
 		Self::new()
+	}
+}
+
+/// Nominal type category returned during type-annotation resolution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NominalKind {
+	Struct(u32),
+	Enum(u16),
+	Interface(u32),
+}
+
+/// Resolves a syntactic [`TypeAnn`] into an interned [`TypeId`], validating type-argument arity.
+pub(in crate::frontend::semantic) fn resolve_type_ann<F>(
+	ast: &AstRepo,
+	ann: &TypeAnn,
+	lookup_nominal: &F,
+	pool: &mut TypePool,
+	errors: &mut Vec<SemaError>,
+) -> TypeId
+where
+	F: Fn(Symbol) -> Option<NominalKind>,
+{
+	match ast.resolve(ann.name) {
+		"Int" => {
+			reject_type_args(ast, ann, errors);
+			TypeId::INT
+		}
+		"Float" => {
+			reject_type_args(ast, ann, errors);
+			TypeId::FLOAT
+		}
+		"Bool" => {
+			reject_type_args(ast, ann, errors);
+			TypeId::BOOL
+		}
+		"Str" => {
+			reject_type_args(ast, ann, errors);
+			TypeId::STR
+		}
+		"Unit" => {
+			reject_type_args(ast, ann, errors);
+			TypeId::UNIT
+		}
+		"List" => {
+			if ann.args.len() != 1 {
+				errors.push(SemaError::new(
+					format!("`List` expects 1 type argument, found {}", ann.args.len()),
+					ann.span,
+				));
+				return pool.intern_list(TypeId::UNKNOWN);
+			}
+			let inner = resolve_type_ann(ast, &ann.args[0], lookup_nominal, pool, errors);
+			pool.intern_list(inner)
+		}
+		other => match lookup_nominal(ann.name) {
+			Some(NominalKind::Struct(id)) => {
+				reject_type_args(ast, ann, errors);
+				pool.intern_struct(id, ann.name)
+			}
+			Some(NominalKind::Enum(id)) => {
+				reject_type_args(ast, ann, errors);
+				pool.intern_enum(id, ann.name)
+			}
+			Some(NominalKind::Interface(id)) => {
+				reject_type_args(ast, ann, errors);
+				pool.intern_interface(id, ann.name)
+			}
+			None => {
+				errors.push(SemaError::new(
+					format!("unknown type `{other}`"),
+					ann.span,
+				));
+				TypeId::UNKNOWN
+			}
+		},
+	}
+}
+
+pub fn reject_type_args(ast: &AstRepo, ann: &TypeAnn, errors: &mut Vec<SemaError>) {
+	if !ann.args.is_empty() {
+		errors.push(SemaError::new(
+			format!("type `{}` does not take type arguments", ast.resolve(ann.name)),
+			ann.span,
+		));
 	}
 }

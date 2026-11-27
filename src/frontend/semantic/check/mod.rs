@@ -5,7 +5,8 @@ mod patt;
 use std::collections::HashMap;
 use crate::frontend::ast::{AstRepo, FnDecl, ItemKind, Param, Program, Span, Symbol, TypeAnn};
 use crate::frontend::semantic::tables::{FnSigInfo, ResolvedModule, SemaError, VarAccess};
-use crate::frontend::semantic::types::TypeId;
+use crate::frontend::semantic::types;
+use crate::frontend::semantic::types::{NominalKind, TypeId};
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum LocalBinding {
@@ -89,69 +90,31 @@ impl<'a> CheckCtx<'a> {
 	}
 
 	pub fn resolve_type_ann(&mut self, ann: &TypeAnn) -> TypeId {
-		match self.sym_name(ann.name) {
-			"Int" => {
-				self.reject_type_args(ann);
-				TypeId::INT
-			}
-			"Float" => {
-				self.reject_type_args(ann);
-				TypeId::FLOAT
-			}
-			"Bool" => {
-				self.reject_type_args(ann);
-				TypeId::BOOL
-			}
-			"Str" => {
-				self.reject_type_args(ann);
-				TypeId::STR
-			}
-			"Unit" => {
-				self.reject_type_args(ann);
-				TypeId::UNIT
-			}
-			"List" => {
-				if ann.args.len() != 1 {
-					self.errors.push(SemaError::new(
-						format!("`List` expects 1 type argument, found {}", ann.args.len()),
-						ann.span,
-					));
-					return self.resolved.types.intern_list(TypeId::UNKNOWN);
-				}
-				let inner = self.resolve_type_ann(&ann.args[0]);
-				self.resolved.types.intern_list(inner)
-			}
-			other => {
-				if let Some(info) = self.resolved.struct_defs.get(&ann.name) {
-					let id = info.type_id;
-					self.reject_type_args(ann);
-					self.resolved.types.intern_struct(id, ann.name)
-				} else if let Some(info) = self.resolved.enum_defs.get(&ann.name) {
-					let id = info.enum_id;
-					self.reject_type_args(ann);
-					self.resolved.types.intern_enum(id, ann.name)
-				} else if let Some(info) = self.resolved.interface_defs.get(&ann.name) {
-					let id = info.interface_id;
-					self.reject_type_args(ann);
-					self.resolved.types.intern_interface(id, ann.name)
-				} else {
-					self.errors.push(SemaError::new(
-						format!("unknown type `{other}`"),
-						ann.span,
-					));
-					TypeId::UNKNOWN
-				}
-			}
-		}
-	}
+		let resolved = &mut *self.resolved;
+		let (structs, enums, interfaces, pool) = (
+			&resolved.struct_defs,
+			&resolved.enum_defs,
+			&resolved.interface_defs,
+			&mut resolved.types,
+		);
 
-	fn reject_type_args(&mut self, ann: &TypeAnn) {
-		if !ann.args.is_empty() {
-			self.errors.push(SemaError::new(
-				format!("type `{}` does not take type arguments", self.sym_name(ann.name)),
-				ann.span,
-			));
-		}
+		types::resolve_type_ann(
+			self.ast,
+			ann,
+			&|sym| {
+				if let Some(info) = structs.get(&sym) {
+					Some(NominalKind::Struct(info.type_id))
+				} else if let Some(info) = enums.get(&sym) {
+					Some(NominalKind::Enum(info.enum_id))
+				} else if let Some(info) = interfaces.get(&sym) {
+					Some(NominalKind::Interface(info.interface_id))
+				} else {
+					None
+				}
+			},
+			pool,
+			self.errors,
+		)
 	}
 
 	#[inline]

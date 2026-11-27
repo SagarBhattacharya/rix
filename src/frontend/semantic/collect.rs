@@ -11,7 +11,8 @@ use crate::frontend::semantic::tables::{
 	EnumInfo, FnSigInfo, ImplInfo, InterfaceInfo, InterfaceMethodInfo,
 	ResolvedModule, SemaError, StructInfo, VariantInfo, VariantShape,
 };
-use crate::frontend::semantic::types::{TypeId, TypePool};
+use crate::frontend::semantic::types;
+use crate::frontend::semantic::types::{NominalKind, TypeId, TypePool};
 
 pub fn collect_top_level(
 	ast: &AstRepo,
@@ -719,75 +720,24 @@ fn register_fn(
 	);
 }
 
-pub fn resolve_type_ann(
+fn resolve_type_ann(
 	ast: &AstRepo,
 	ann: &TypeAnn,
 	types: &HashMap<Symbol, DeclaredType>,
 	pool: &mut TypePool,
 	errors: &mut Vec<SemaError>,
 ) -> TypeId {
-	let name = ast.resolve(ann.name);
-	match name {
-		"Int" => {
-			reject_type_args(ast, ann, errors);
-			TypeId::INT
-		}
-		"Float" => {
-			reject_type_args(ast, ann, errors);
-			TypeId::FLOAT
-		}
-		"Bool" => {
-			reject_type_args(ast, ann, errors);
-			TypeId::BOOL
-		}
-		"Str" => {
-			reject_type_args(ast, ann, errors);
-			TypeId::STR
-		}
-		"Unit" => {
-			reject_type_args(ast, ann, errors);
-			TypeId::UNIT
-		}
-		"List" => {
-			if ann.args.len() != 1 {
-				errors.push(SemaError::new(
-					format!("`List` expects 1 type argument, found {}", ann.args.len()),
-					ann.span,
-				));
-				return pool.intern_list(TypeId::UNKNOWN);
-			}
-			let inner = resolve_type_ann(ast, &ann.args[0], types, pool, errors);
-			pool.intern_list(inner)
-		}
-		other => match types.get(&ann.name) {
-			Some(&DeclaredType::Struct(id, _)) => {
-				reject_type_args(ast, ann, errors);
-				pool.intern_struct(id, ann.name)
-			}
-			Some(&DeclaredType::Enum(id, _)) => {
-				reject_type_args(ast, ann, errors);
-				pool.intern_enum(id, ann.name)
-			}
-			Some(&DeclaredType::Interface(id, _)) => {
-				reject_type_args(ast, ann, errors);
-				pool.intern_interface(id, ann.name)
-			}
-			None => {
-				errors.push(SemaError::new(
-					format!("unknown type `{other}`"),
-					ann.span,
-				));
-				TypeId::UNKNOWN
-			}
+	types::resolve_type_ann(
+		ast,
+		ann,
+		&|sym| {
+			types.get(&sym).map(|&decl| match decl {
+				DeclaredType::Struct(id, _) => NominalKind::Struct(id),
+				DeclaredType::Enum(id, _) => NominalKind::Enum(id),
+				DeclaredType::Interface(id, _) => NominalKind::Interface(id),
+			})
 		},
-	}
-}
-
-fn reject_type_args(ast: &AstRepo, ann: &TypeAnn, errors: &mut Vec<SemaError>) {
-	if !ann.args.is_empty() {
-		errors.push(SemaError::new(
-			format!("type `{}` does not take type arguments", ast.resolve(ann.name)),
-			ann.span,
-		));
-	}
+		pool,
+		errors,
+	)
 }

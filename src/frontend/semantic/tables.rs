@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::backend::rix_ir::StructLayout;
 use crate::frontend::ast::{AstRepo, ExprId, Span, StmtId, Symbol};
-use crate::frontend::semantic::types::{TypeId, TypeKind, TypePool};
+use crate::frontend::semantic::types::{NominalKind, TypeId, TypeKind, TypePool};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SemaError {
@@ -235,5 +235,18 @@ impl ResolvedModule {
 	#[inline]
 	pub fn is_match_exhaustive(&self, id: ExprId) -> bool {
 		self.exhaustive_matches[id.index()]
+	}
+
+	/// Looks up a registered struct, enum, or interface by its interned symbol.
+	pub fn lookup_nominal(&self, sym: Symbol) -> Option<NominalKind> {
+		if let Some(info) = self.struct_defs.get(&sym) {
+			Some(NominalKind::Struct(info.type_id))
+		} else if let Some(info) = self.enum_defs.get(&sym) {
+			Some(NominalKind::Enum(info.enum_id))
+		} else if let Some(info) = self.interface_defs.get(&sym) {
+			Some(NominalKind::Interface(info.interface_id))
+		} else {
+			None
+		}
 	}
 }
