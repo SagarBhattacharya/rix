@@ -101,11 +101,7 @@ impl Checker<'_> {
 				match else_branch {
 					Some(else_id) => {
 						let else_ty = self.check_expr(*else_id);
-						if then_ty == else_ty {
-							then_ty
-						} else {
-							TypeId::UNKNOWN
-						}
+						self.env.unify(then_ty, else_ty)
 					}
 					None => TypeId::UNIT,
 				}
@@ -206,10 +202,8 @@ impl Checker<'_> {
 		for &item_id in items {
 			let ty = self.check_expr(item_id);
 			elem_ty = Some(match elem_ty {
-				None | Some(TypeId::UNKNOWN) => ty,
-				Some(prev) if self.env.is_assignable(prev, ty) => prev,
-				Some(prev) if self.env.is_assignable(ty, prev) => ty,
-				Some(_) => TypeId::UNKNOWN,
+				None => ty,
+				Some(prev) => self.env.unify(prev, ty),
 			});
 		}
 		self

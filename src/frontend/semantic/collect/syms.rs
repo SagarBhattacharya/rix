@@ -116,4 +116,41 @@ impl SymbolEnv {
 			_ => false,
 		}
 	}
+
+	/// Computes the least upper bound of two types for `if`/`match` branches and list literals.
+	pub fn unify(&mut self, a: TypeId, b: TypeId) -> TypeId {
+		if a == b || b == TypeId::UNKNOWN {
+			return a;
+		}
+		if a == TypeId::UNKNOWN {
+			return b;
+		}
+		match (self.types.kind(a), self.types.kind(b)) {
+			(TypeKind::List(ea), TypeKind::List(eb)) => {
+				let elem = self.unify(ea, eb);
+				self.types.intern_list(elem)
+			}
+			(TypeKind::Option(ia), TypeKind::Option(ib)) => {
+				let inner = self.unify(ia, ib);
+				self.types.intern_option(inner)
+			}
+			(
+				TypeKind::Result {
+					ok: ok_a,
+					err: err_a,
+				},
+				TypeKind::Result {
+					ok: ok_b,
+					err: err_b,
+				},
+			) => {
+				let ok = self.unify(ok_a, ok_b);
+				let err = self.unify(err_a, err_b);
+				self.types.intern_result(ok, err)
+			}
+			_ if self.is_assignable(a, b) => a,
+			_ if self.is_assignable(b, a) => b,
+			_ => TypeId::UNKNOWN,
+		}
+	}
 }

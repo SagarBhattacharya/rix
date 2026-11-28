@@ -21,6 +21,10 @@ impl Checker<'_> {
 		let enum_str = self.sym_name(enum_name);
 		let var_str = self.sym_name(variant);
 
+		if matches!(enum_str, "Option" | "Result") {
+			return self.check_builtin_enum_init(span, enum_str, var_str, payload);
+		}
+
 		let Some(enum_info) = self.env.enum_defs.get(&enum_name).cloned() else {
 			self.check_enum_payload_exprs(payload);
 			self.errors.push(SemaError::UndefinedEnum {
@@ -82,6 +86,87 @@ impl Checker<'_> {
 		}
 
 		enum_ty
+	}
+
+	fn check_builtin_enum_init(
+		&mut self,
+		span: Span,
+		enum_str: &str,
+		var_str: &str,
+		payload: &EnumInitPayload,
+	) -> TypeId {
+		match (enum_str, var_str) {
+			("Option", "Some") => {
+				let inner = self.check_single_tuple_init(span, "Option", "Some", payload);
+				self.env.types.intern_option(inner)
+			}
+			("Option", "None") => {
+				if !matches!(payload, EnumInitPayload::Unit) {
+					self.check_enum_payload_exprs(payload);
+					self.errors.push(SemaError::EnumPayloadKindMismatch {
+						enum_name: "Option".to_string(),
+						variant: "None".to_string(),
+						span,
+					});
+				}
+				self.env.types.intern_option(TypeId::UNKNOWN)
+			}
+			("Result", "Ok") => {
+				let ok = self.check_single_tuple_init(span, "Result", "Ok", payload);
+				self.env.types.intern_result(ok, TypeId::UNKNOWN)
+			}
+			("Result", "Err") => {
+				let err = self.check_single_tuple_init(span, "Result", "Err", payload);
+				self.env.types.intern_result(TypeId::UNKNOWN, err)
+			}
+			_ => {
+				self.check_enum_payload_exprs(payload);
+				self.errors.push(SemaError::UndefinedEnumVariant {
+					enum_name: enum_str.to_string(),
+					variant: var_str.to_string(),
+					span,
+				});
+				match enum_str {
+					"Option" => self.env.types.intern_option(TypeId::UNKNOWN),
+					_ => self.env.types.intern_result(TypeId::UNKNOWN, TypeId::UNKNOWN),
+				}
+			}
+		}
+	}
+
+	fn check_single_tuple_init(
+		&mut self,
+		span: Span,
+		enum_str: &str,
+		var_str: &str,
+		payload: &EnumInitPayload,
+	) -> TypeId {
+		let EnumInitPayload::Tuple(exprs) = payload else {
+			self.check_enum_payload_exprs(payload);
+			self.errors.push(SemaError::EnumPayloadKindMismatch {
+				enum_name: enum_str.to_string(),
+				variant: var_str.to_string(),
+				span,
+			});
+			return TypeId::UNKNOWN;
+		};
+		if exprs.len() != 1 {
+			self.errors.push(SemaError::EnumTupleArityMismatch {
+				enum_name: enum_str.to_string(),
+				variant: var_str.to_string(),
+				expected: 1,
+				found: exprs.len(),
+				span,
+			});
+		}
+		let mut first = TypeId::UNKNOWN;
+		for (i, &expr_id) in exprs.iter().enumerate() {
+			let ty = self.check_expr(expr_id);
+			if i == 0 {
+				first = ty;
+			}
+		}
+		first
 	}
 
 	fn check_enum_payload_exprs(&mut self, payload: &EnumInitPayload) {
@@ -179,8 +264,7 @@ impl Checker<'_> {
 
 			unified_body_ty = Some(match unified_body_ty {
 				None => body_ty,
-				Some(prev) if prev == body_ty => prev,
-				Some(_) => TypeId::UNKNOWN,
+				Some(prev) => self.env.unify(prev, body_ty),
 			});
 		}
 
@@ -289,6 +373,18 @@ impl Checker<'_> {
 			} => {
 				let enum_str = self.sym_name(*enum_name);
 				let var_str = self.sym_name(*variant);
+
+				if matches!(enum_str, "Option" | "Result") {
+					self.check_builtin_enum_pattern(
+						pattern.span,
+						expected_ty,
+						enum_str,
+						var_str,
+						payload,
+					);
+					return;
+				}
+
 				let Some(enum_info) = self.env.enum_defs.get(enum_name).cloned() else {
 					self.errors.push(SemaError::UndefinedEnumInPattern {
 						name: enum_str.to_string(),
@@ -299,6 +395,14 @@ impl Checker<'_> {
 				if let TypeKind::Enum(expected_id) = self.env.types.kind(expected_ty)
 					&& expected_id != enum_info.enum_id
 				{
+					self.errors.push(SemaError::EnumPatternTypeMismatch {
+						name: enum_str.to_string(),
+						span: pattern.span,
+					});
+				} else if matches!(
+					self.env.types.kind(expected_ty),
+					TypeKind::Option(_) | TypeKind::Result { .. }
+				) {
 					self.errors.push(SemaError::EnumPatternTypeMismatch {
 						name: enum_str.to_string(),
 						span: pattern.span,
@@ -317,18 +421,7 @@ impl Checker<'_> {
 				match (&var_info.shape, payload) {
 					(VariantShape::Unit, EnumPatternPayload::Unit) => {}
 					(VariantShape::Tuple(item_tys), EnumPatternPayload::Tuple(sub_pats)) => {
-						if sub_pats.len() != item_tys.len() {
-							self.errors.push(SemaError::EnumTupleArityMismatch {
-								enum_name: enum_str.to_string(),
-								variant: var_str.to_string(),
-								expected: item_tys.len(),
-								found: sub_pats.len(),
-								span: pattern.span,
-							});
-						}
-						for (&sub_pat, &item_ty) in sub_pats.iter().zip(item_tys) {
-							self.check_pattern(sub_pat, item_ty);
-						}
+						self.check_tuple_pattern(pattern.span, enum_str, var_str, item_tys, sub_pats);
 					}
 					(VariantShape::Struct { fields }, EnumPatternPayload::Struct(fps)) => {
 						for fp in fps {
@@ -383,6 +476,77 @@ impl Checker<'_> {
 		}
 	}
 
+	fn check_builtin_enum_pattern(
+		&mut self,
+		span: Span,
+		expected_ty: TypeId,
+		enum_str: &str,
+		var_str: &str,
+		payload: &EnumPatternPayload,
+	) {
+		let (ok_ty, err_ty) = match (enum_str, self.env.types.kind(expected_ty)) {
+			("Option", TypeKind::Option(inner)) => (inner, TypeId::UNKNOWN),
+			("Result", TypeKind::Result { ok, err }) => (ok, err),
+			(_, TypeKind::Unknown) => (TypeId::UNKNOWN, TypeId::UNKNOWN),
+			_ => {
+				self.errors.push(SemaError::EnumPatternTypeMismatch {
+					name: enum_str.to_string(),
+					span,
+				});
+				(TypeId::UNKNOWN, TypeId::UNKNOWN)
+			}
+		};
+
+		match (enum_str, var_str, payload) {
+			("Option", "Some", EnumPatternPayload::Tuple(sub_pats)) => {
+				self.check_tuple_pattern(span, "Option", "Some", &[ok_ty], sub_pats);
+			}
+			("Option", "None", EnumPatternPayload::Unit) => {}
+			("Result", "Ok", EnumPatternPayload::Tuple(sub_pats)) => {
+				self.check_tuple_pattern(span, "Result", "Ok", &[ok_ty], sub_pats);
+			}
+			("Result", "Err", EnumPatternPayload::Tuple(sub_pats)) => {
+				self.check_tuple_pattern(span, "Result", "Err", &[err_ty], sub_pats);
+			}
+			("Option", "Some" | "None", _) | ("Result", "Ok" | "Err", _) => {
+				self.errors.push(SemaError::EnumPatternKindMismatch {
+					enum_name: enum_str.to_string(),
+					variant: var_str.to_string(),
+					span,
+				});
+			}
+			_ => {
+				self.errors.push(SemaError::UndefinedEnumVariant {
+					enum_name: enum_str.to_string(),
+					variant: var_str.to_string(),
+					span,
+				});
+			}
+		}
+	}
+
+	fn check_tuple_pattern(
+		&mut self,
+		span: Span,
+		enum_str: &str,
+		var_str: &str,
+		item_tys: &[TypeId],
+		sub_pats: &[PatternId],
+	) {
+		if sub_pats.len() != item_tys.len() {
+			self.errors.push(SemaError::EnumTupleArityMismatch {
+				enum_name: enum_str.to_string(),
+				variant: var_str.to_string(),
+				expected: item_tys.len(),
+				found: sub_pats.len(),
+				span,
+			});
+		}
+		for (&sub_pat, &item_ty) in sub_pats.iter().zip(item_tys) {
+			self.check_pattern(sub_pat, item_ty);
+		}
+	}
+
 	fn verify_exhaustiveness(
 		&mut self,
 		match_span: Span,
@@ -398,11 +562,15 @@ impl Checker<'_> {
 			arms
 				.iter()
 				.find_map(|arm| match &self.ast[arm.pattern].kind {
-					PatternKind::Enum { enum_name, .. } => self
-						.env
-						.enum_defs
-						.get(enum_name)
-						.map(|e| self.env.types.intern_enum(e.enum_id, *enum_name)),
+					PatternKind::Enum { enum_name, .. } => match self.sym_name(*enum_name) {
+						"Option" => Some(self.env.types.intern_option(TypeId::UNKNOWN)),
+						"Result" => Some(self.env.types.intern_result(TypeId::UNKNOWN, TypeId::UNKNOWN)),
+						_ => self
+							.env
+							.enum_defs
+							.get(enum_name)
+							.map(|e| self.env.types.intern_enum(e.enum_id, *enum_name)),
+					},
 					_ => None,
 				})
 				.unwrap_or(TypeId::UNKNOWN)
@@ -411,6 +579,9 @@ impl Checker<'_> {
 		};
 
 		match self.env.types.kind(effective_ty) {
+			TypeKind::Option(_) => self.verify_enum_variants(match_span, "Option", &["Some", "None"], arms),
+			TypeKind::Result { .. } => self.verify_enum_variants(match_span, "Result", &["Ok", "Err"], arms),
+
 			TypeKind::Enum(enum_id) => {
 				let Some((enum_sym, enum_info)) = self
 					.env
@@ -421,38 +592,13 @@ impl Checker<'_> {
 				else {
 					return false;
 				};
-
-				let mut covered = FxHashSet::default();
-				for arm in arms {
-					if let PatternKind::Enum {
-						enum_name: pat_enum,
-						variant,
-						payload,
-					} = &self.ast[arm.pattern].kind
-						&& *pat_enum == enum_sym
-						&& self.is_payload_irrefutable(payload)
-					{
-						covered.insert(*variant);
-					}
-				}
-
 				let enum_str = self.sym_name(enum_sym);
-				let mut missing: Vec<String> = enum_info
+				let expected: Vec<&str> = enum_info
 					.variants
 					.keys()
-					.filter(|v| !covered.contains(*v))
-					.map(|&v| format!("{enum_str}::{}", self.sym_name(v)))
+					.map(|&v| self.sym_name(v))
 					.collect();
-				missing.sort();
-
-				if !missing.is_empty() {
-					self.errors.push(SemaError::NonExhaustiveMatch {
-						missing: format!("`{}` not covered", missing.join("`, `")),
-						span: match_span,
-					});
-					return false;
-				}
-				true
+				self.verify_enum_variants(match_span, enum_str, &expected, arms)
 			}
 
 			TypeKind::Bool => {
@@ -496,8 +642,47 @@ impl Checker<'_> {
 			}
 
 			// Gradually typed (`Unknown`) scrutinee without enum arms: allow, emit `__rix_rt_trap` fallback.
-			TypeKind::Option(_) | TypeKind::Result { .. } | TypeKind::Unknown => false,
+			TypeKind::Unknown => false,
 		}
+	}
+
+	fn verify_enum_variants(
+		&mut self,
+		match_span: Span,
+		enum_str: &str,
+		expected_variants: &[&str],
+		arms: &[MatchArm],
+	) -> bool {
+		let mut covered: FxHashSet<&str> = FxHashSet::default();
+		for arm in arms {
+			if let PatternKind::Enum {
+				enum_name: pat_enum,
+				variant,
+				payload,
+			} = &self.ast[arm.pattern].kind
+				&& self.sym_name(*pat_enum) == enum_str
+				&& self.is_payload_irrefutable(payload)
+			{
+				covered.insert(self.sym_name(*variant));
+			}
+		}
+
+		let mut missing: Vec<String> = expected_variants
+			.iter()
+			.copied()
+			.filter(|v| !covered.contains(v))
+			.map(|v| format!("{enum_str}::{v}"))
+			.collect();
+		missing.sort();
+
+		if !missing.is_empty() {
+			self.errors.push(SemaError::NonExhaustiveMatch {
+				missing: format!("`{}` not covered", missing.join("`, `")),
+				span: match_span,
+			});
+			return false;
+		}
+		true
 	}
 
 	fn is_irrefutable(&self, pattern_id: PatternId) -> bool {

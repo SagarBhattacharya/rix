@@ -426,3 +426,54 @@ fn resolves_optional_and_throws_types_and_rejects_builtin_redefinition() {
     if method == "get" && actual == "Str throws Str" && expected == "Str? throws Str"
   )));
 }
+
+#[test]
+fn checks_option_and_result_constructors_patterns_and_exhaustiveness() {
+	let (_, checked) = analyze_ok(
+		r#"                                                                                                                                       
+			fn lookup(flag: Bool) -> Int? {                                                                                                           
+				if flag { Option::Some(42) } else { Option::None }                                                                                        
+			}                                                                                                                                         
+			fn parse_val(flag: Bool) -> Int throws Str {                                                                                              
+				if flag { Result::Ok(10) } else { Result::Err("bad") }                                                                                    
+			}
+			                                                                                                                                        
+			fn main() -> Int {                                                                                                                        
+				final a = match lookup(true) {                                                                                                            
+					Option::Some(v) => v + 1,                                                                                                                 
+					Option::None => 0,                                                                                                                        
+				};                                                                                                                                        
+				final b = match parse_val(false) {                                                                                                        
+					Result::Ok(n) => n,                                                                                                                       
+					Result::Err(_) => -1,                                                                                                                     
+				};                                                                                                                                        
+				a + b                                                                                                                                     
+			}                                                                                                                                         
+		"#,
+	);
+	assert!(checked.env.fn_sigs.contains_key(&checked.env.fn_sigs.keys().next().copied().unwrap()));
+
+	let err_src = r"
+		fn make() -> Int throws Str { Result::Ok(1) }
+		fn main() {
+			final x: Int? = Option::None;
+			final y = match x {
+				Option::Some(v) => v,
+			};
+			final r = make();
+			final z = match r {
+				Result::Ok(v) => v,
+			};
+		}
+	";
+	let errors = analyze_sema_errors(err_src);
+	assert_eq!(errors.len(), 2);
+	assert!(matches!(
+		&errors[0],
+		SemaError::NonExhaustiveMatch { missing, .. } if missing == "`Option::None` not covered"
+	));
+	assert!(matches!(
+		&errors[1],
+		SemaError::NonExhaustiveMatch { missing, .. } if missing == "`Result::Err` not covered"
+	));
+}
