@@ -513,10 +513,7 @@ fn validates_try_operator_propagation_and_records_try_kinds() {
 		panic!("expected VarDecl");
 	};
 	assert_eq!(checked.try_kind_of(init), Some(TryKind::Option));
-	assert_eq!(
-		checked.type_of(init),
-		semantic::collect::types::TypeId::INT
-	);
+	assert_eq!(checked.type_of(init), semantic::collect::types::TypeId::INT);
 
 	let err_src = r#"                                                                                                                        
 		fn get_opt() -> Int? { Option::None }                                                                                                     

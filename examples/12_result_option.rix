@@ -1,0 +1,104 @@
+// expect: alice:90
+// expect: missing
+// expect: port:8080
+// expect: err:bad-port
+// expect: ok:none
+// expect: db:down
+// expect: ready:ok
+
+enum DbErr {
+  NotConnected,
+  BadInput(Str),
+}
+
+struct User {
+  name: Str,
+  score: Int,
+}
+
+fn find_user(id: Int) -> User? {
+  if id == 1 {
+    Option::Some(User { name: "alice", score: 90 })
+  } else {
+    Option::None
+  }
+}
+
+fn user_summary(id: Int) -> Str? {
+  final u = find_user(id)?;
+  Option::Some("${u.name}:${u.score}")
+}
+
+fn parse_port(port: Int) -> Int throws DbErr {
+  if port > 0 && port <= 65535 {
+    Result::Ok(port)
+  } else {
+    Result::Err(DbErr::BadInput("bad-port"))
+  }
+}
+
+fn format_port(port: Int) -> Str throws DbErr {
+  final valid = parse_port(port)?;
+  Result::Ok("port:${valid}")
+}
+
+fn lookup_optional_user(connected: Bool, id: Int) -> User? throws DbErr {
+  if !connected {
+    return Result::Err(DbErr::NotConnected);
+  }
+  Result::Ok(find_user(id))
+}
+
+fn ping(connected: Bool) throws DbErr {
+  if !connected {
+    return Result::Err(DbErr::NotConnected);
+  }
+  Result::Ok({})
+}
+
+fn check_ping(connected: Bool) throws DbErr {
+  ping(connected)?;
+  Result::Ok({})
+}
+
+fn main() {
+  match user_summary(1) {
+    Option::Some(s) => print(s),
+    Option::None => print("missing"),
+  }
+  match user_summary(2) {
+    Option::Some(s) => print(s),
+    Option::None => print("missing"),
+  }
+
+  match format_port(8080) {
+	  Result::Ok(msg) => print(msg),
+	  Result::Err(_) => print("err:unexpected"),
+	}
+
+	match format_port(-1) {
+	  Result::Ok(msg) => print(msg),
+	  Result::Err(e) => match e {
+      DbErr::NotConnected => print("err:not-connected"),
+      DbErr::BadInput(msg) => print("err:${msg}"),
+	  },
+	}
+
+  match lookup_optional_user(true, 99) {
+    Result::Ok(maybe_user) => match maybe_user {
+      Option::Some(u) => print("ok:${u.name}"),
+      Option::None => print("ok:none"),
+    },
+    Result::Err(_) => print("db:down"),
+  }
+
+  match lookup_optional_user(false, 1) {
+    Result::Ok(_) => print("ok:unexpected"),
+    Result::Err(_) => print("db:down"),
+  }
+
+  match check_ping(true) {
+    Result::Ok(_) => print("ready:ok"),
+    Result::Err(_) => print("ready:err"),
+  }
+}

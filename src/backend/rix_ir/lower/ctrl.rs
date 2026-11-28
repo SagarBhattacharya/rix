@@ -1,9 +1,9 @@
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::{IrBinOp, RixInstr, RixPhi, RixTerm, ValueId};
 use crate::frontend::ast::{Block, ExprId, Symbol};
-use rix_abi::{InternalFn, IntrinsicMethod, Tagged};
 use crate::frontend::semantic::check::types::TryKind;
 use crate::frontend::semantic::collect::types::{OPTION_ENUM_ID, RESULT_ENUM_ID};
+use rix_abi::{InternalFn, IntrinsicMethod, Tagged};
 
 impl RixProcedureBuilder<'_> {
 	pub(super) fn lower_if(
@@ -131,7 +131,11 @@ impl RixProcedureBuilder<'_> {
 		};
 
 		let tag = self.ids.next_value();
-		self.emit(RixInstr::EnumTag { dst: tag, val, enum_id });
+		self.emit(RixInstr::EnumTag {
+			dst: tag,
+			val,
+			enum_id,
+		});
 
 		let zero = self.emit_const(Tagged::tag_int(0));
 		let is_ok = self.ids.next_value();

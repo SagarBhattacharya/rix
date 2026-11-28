@@ -337,7 +337,7 @@ impl RixProcedureBuilder<'_> {
 			ExprKind::Match { scrutinee, arms } => self.lower_match(expr_id, *scrutinee, arms),
 
 			ExprKind::Try(inner) => self.lower_try(expr_id, *inner),
-			
+
 			_ => unreachable!("unsupported expression rejected during semantic analysis"),
 		}
 	}
