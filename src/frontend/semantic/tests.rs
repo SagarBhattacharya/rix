@@ -1,6 +1,6 @@
 use crate::errors::{DiagBag, SemaError};
 use crate::frontend::ast::{ExprId, ExprKind, ItemKind, Span, StmtKind};
-use crate::frontend::semantic::check::types::{Callee, CheckedModule, VarAccess};
+use crate::frontend::semantic::check::types::{Callee, CheckedModule, TryKind, VarAccess};
 use crate::frontend::{ParsedUnit, parse_source, semantic};
 
 fn analyze_ok(src: &str) -> (ParsedUnit, CheckedModule) {
@@ -413,18 +413,18 @@ fn resolves_optional_and_throws_types_and_rejects_builtin_redefinition() {
 	"#;
 	let errors = analyze_sema_errors(src);
 	assert!(errors.iter().any(|e| matches!(
- 		e,
+		 e,
 		SemaError::ReservedBuiltinType { name, .. } if name == "Option"
-  )));
+	)));
 	assert!(errors.iter().any(|e| matches!(
-    e,
-    SemaError::ReservedBuiltinType { name, .. } if name == "Result"
-  )));
+		e,
+		SemaError::ReservedBuiltinType { name, .. } if name == "Result"
+	)));
 	assert!(errors.iter().any(|e| matches!(
-   	e,
-    SemaError::InterfaceReturnTypeMismatch { method, actual, expected, .. }
-    if method == "get" && actual == "Str throws Str" && expected == "Str? throws Str"
-  )));
+		 e,
+		SemaError::InterfaceReturnTypeMismatch { method, actual, expected, .. }
+		if method == "get" && actual == "Str throws Str" && expected == "Str? throws Str"
+	)));
 }
 
 #[test]
@@ -451,7 +451,12 @@ fn checks_option_and_result_constructors_patterns_and_exhaustiveness() {
 			}                                                                                                                                         
 		"#,
 	);
-	assert!(checked.env.fn_sigs.contains_key(&checked.env.fn_sigs.keys().next().copied().unwrap()));
+	assert!(
+		checked
+			.env
+			.fn_sigs
+			.contains_key(&checked.env.fn_sigs.keys().next().copied().unwrap())
+	);
 
 	let err_src = r"
 		fn make() -> Int throws Str { Result::Ok(1) }
@@ -475,5 +480,76 @@ fn checks_option_and_result_constructors_patterns_and_exhaustiveness() {
 	assert!(matches!(
 		&errors[1],
 		SemaError::NonExhaustiveMatch { missing, .. } if missing == "`Result::Err` not covered"
+	));
+}
+
+#[test]
+fn validates_try_operator_propagation_and_records_try_kinds() {
+	let (parsed, checked) = analyze_ok(
+		r#"                                                                                                                                       
+			fn find_num(ok: Bool) -> Int? {                                                                                                           
+				if ok { Option::Some(21) } else { Option::None }                                                                                          
+			}                                                                                                                                         
+			fn double_opt(ok: Bool) -> Int? {                                                                                                         
+				final n = find_num(ok)?;                                                                                                                  
+				Option::Some(n * 2)                                                                                                                       
+			}                                                                                                                                         
+			fn parse_num(ok: Bool) -> Int throws Str {                                                                                                
+				if ok { Result::Ok(10) } else { Result::Err("bad") }                                                                                      
+			}                                                                                                                                         
+			fn bump_res(ok: Bool) -> Int? throws Str {                                                                                                
+				final n = parse_num(ok)?;                                                                                                                 
+				Result::Ok(Option::Some(n + 1))                                                                                                           
+			}                                                                                                                                         
+			fn main() {}                                                                                                                              
+		"#,
+	);
+
+	// Verify `find_num(ok)?` recorded `TryKind::Option` with unwrapped type `Int`.
+	let ItemKind::Fn(double_fn) = &parsed.ast[parsed.program.items[1]].kind else {
+		panic!("expected double_opt");
+	};
+	let StmtKind::VarDecl { init, .. } = parsed.ast[double_fn.body.stmts[0]].kind else {
+		panic!("expected VarDecl");
+	};
+	assert_eq!(checked.try_kind_of(init), Some(TryKind::Option));
+	assert_eq!(
+		checked.type_of(init),
+		semantic::collect::types::TypeId::INT
+	);
+
+	let err_src = r#"                                                                                                                        
+		fn get_opt() -> Int? { Option::None }                                                                                                     
+		fn get_res() -> Int throws Str { Result::Err("e") }                                                                                       
+																																																																			 
+		fn bad_non_fallible() -> Int? {                                                                                                           
+			final x = 10?;                                                                                                                            
+			Option::Some(x)                                                                                                                           
+		}                                                                                                                                         
+		fn bad_opt_in_res() -> Int throws Str {
+			final x = get_opt()?;
+			Result::Ok(x)
+		}
+		fn bad_err_mismatch() -> Int throws Int {
+			final x = get_res()?;
+			Result::Ok(x)
+		}
+		fn main() {}
+	"#;
+	let errors = analyze_sema_errors(err_src);
+	assert_eq!(errors.len(), 3);
+	assert!(matches!(
+		&errors[0],
+		SemaError::TryOnNonFallible { found, .. } if found == "Int"
+	));
+	assert!(matches!(
+		&errors[1],
+		SemaError::TryInIncompatibleReturn { found, ret, .. }
+			if found == "Int?" && ret == "Int throws Str"
+	));
+	assert!(matches!(
+		&errors[2],
+		SemaError::TryErrorMismatch { expected, found, .. }
+			if expected == "Int" && found == "Str"
 	));
 }

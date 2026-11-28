@@ -128,7 +128,10 @@ impl Checker<'_> {
 				});
 				match enum_str {
 					"Option" => self.env.types.intern_option(TypeId::UNKNOWN),
-					_ => self.env.types.intern_result(TypeId::UNKNOWN, TypeId::UNKNOWN),
+					_ => self
+						.env
+						.types
+						.intern_result(TypeId::UNKNOWN, TypeId::UNKNOWN),
 				}
 			}
 		}
@@ -375,13 +378,7 @@ impl Checker<'_> {
 				let var_str = self.sym_name(*variant);
 
 				if matches!(enum_str, "Option" | "Result") {
-					self.check_builtin_enum_pattern(
-						pattern.span,
-						expected_ty,
-						enum_str,
-						var_str,
-						payload,
-					);
+					self.check_builtin_enum_pattern(pattern.span, expected_ty, enum_str, var_str, payload);
 					return;
 				}
 
@@ -564,7 +561,12 @@ impl Checker<'_> {
 				.find_map(|arm| match &self.ast[arm.pattern].kind {
 					PatternKind::Enum { enum_name, .. } => match self.sym_name(*enum_name) {
 						"Option" => Some(self.env.types.intern_option(TypeId::UNKNOWN)),
-						"Result" => Some(self.env.types.intern_result(TypeId::UNKNOWN, TypeId::UNKNOWN)),
+						"Result" => Some(
+							self
+								.env
+								.types
+								.intern_result(TypeId::UNKNOWN, TypeId::UNKNOWN),
+						),
 						_ => self
 							.env
 							.enum_defs
@@ -579,8 +581,12 @@ impl Checker<'_> {
 		};
 
 		match self.env.types.kind(effective_ty) {
-			TypeKind::Option(_) => self.verify_enum_variants(match_span, "Option", &["Some", "None"], arms),
-			TypeKind::Result { .. } => self.verify_enum_variants(match_span, "Result", &["Ok", "Err"], arms),
+			TypeKind::Option(_) => {
+				self.verify_enum_variants(match_span, "Option", &["Some", "None"], arms)
+			}
+			TypeKind::Result { .. } => {
+				self.verify_enum_variants(match_span, "Result", &["Ok", "Err"], arms)
+			}
 
 			TypeKind::Enum(enum_id) => {
 				let Some((enum_sym, enum_info)) = self

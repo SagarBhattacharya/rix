@@ -69,7 +69,7 @@ impl Checker<'_> {
 		let qual_str = self.sym_name(qualifier);
 		let member_str = self.sym_name(member);
 
-		// 1. Tuple-style enum variant constructor (`Option::Some(42)`, `Result::Ok(1)`, user enums).                                             
+		// 1. Tuple-style enum variant constructor (`Option::Some(42)`, `Result::Ok(1)`, user enums).
 		if matches!(qual_str, "Option" | "Result") || self.env.enum_defs.contains_key(&qualifier) {
 			let payload = EnumInitPayload::Tuple(args.to_vec());
 			let ty = self.check_enum_init(span, qualifier, member, &payload);

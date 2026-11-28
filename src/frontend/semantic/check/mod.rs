@@ -11,7 +11,7 @@ use crate::errors::SemaError;
 use crate::frontend::ast::{
 	AstRepo, ExprId, FnDecl, ItemKind, Param, Program, Span, StmtId, Symbol, TypeAnn,
 };
-use crate::frontend::semantic::check::types::{Callee, CheckedModule, VarAccess};
+use crate::frontend::semantic::check::types::{Callee, CheckedModule, TryKind, VarAccess};
 use crate::frontend::semantic::collect::syms::{FnSigInfo, SymbolEnv};
 use crate::frontend::semantic::collect::types::{NominalKind, TypeId, resolve_type_ann};
 
@@ -30,9 +30,11 @@ pub(super) struct Checker<'a> {
 	pub decl_access: TiVec<StmtId, Option<VarAccess>>,
 	pub call_targets: TiVec<ExprId, Option<Callee>>,
 	pub exhaustive_matches: TiVec<ExprId, bool>,
+	pub try_kinds: TiVec<ExprId, Option<TryKind>>,
 	pub errors: Vec<SemaError>,
 	scopes: Vec<FxHashMap<Symbol, LocalBinding>>,
 	pub self_ty: Option<TypeId>,
+	pub current_ret_ty: TypeId,
 	pub loop_depth: usize,
 }
 
@@ -49,9 +51,11 @@ impl<'a> Checker<'a> {
 			decl_access: ti_vec![None; stmts],
 			call_targets: ti_vec![None; exprs],
 			exhaustive_matches: ti_vec![false; exprs],
+			try_kinds: ti_vec![None; exprs],
 			errors: Vec::new(),
 			scopes: vec![FxHashMap::default()],
 			self_ty: None,
+			current_ret_ty: TypeId::UNKNOWN,
 			loop_depth: 0,
 		}
 	}
@@ -102,6 +106,7 @@ impl<'a> Checker<'a> {
 			decl_access: self.decl_access,
 			call_targets: self.call_targets,
 			exhaustive_matches: self.exhaustive_matches,
+			try_kinds: self.try_kinds,
 		};
 		(checked, self.errors)
 	}
@@ -193,6 +198,8 @@ impl<'a> Checker<'a> {
 
 	fn check_callable_body(&mut self, decl: &FnDecl, sig: &FnSigInfo, self_ty: Option<TypeId>) {
 		let prev_self = self.self_ty.replace(self_ty.unwrap_or(TypeId::UNKNOWN));
+		let prev_ret = std::mem::replace(&mut self.current_ret_ty, sig.ret_type);
+
 		if self_ty.is_none() {
 			self.self_ty = None;
 		}
@@ -230,6 +237,7 @@ impl<'a> Checker<'a> {
 
 		self.check_block(&decl.body);
 		self.pop_scope();
+		self.current_ret_ty = prev_ret;
 		self.self_ty = prev_self;
 	}
 }

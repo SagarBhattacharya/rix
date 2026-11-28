@@ -13,6 +13,12 @@ pub enum VarAccess {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TryKind {
+	Option,
+	Result,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Callee {
 	User(Symbol),
 	Builtin(BuiltinFn),
@@ -54,6 +60,7 @@ pub struct CheckedModule {
 	pub decl_access: TiVec<StmtId, Option<VarAccess>>,
 	pub call_targets: TiVec<ExprId, Option<Callee>>,
 	pub exhaustive_matches: TiVec<ExprId, bool>,
+	pub try_kinds: TiVec<ExprId, Option<TryKind>>,
 }
 
 impl CheckedModule {
@@ -68,6 +75,7 @@ impl CheckedModule {
 			decl_access: ti_vec![None; stmts],
 			call_targets: ti_vec![None; exprs],
 			exhaustive_matches: ti_vec![false; exprs],
+			try_kinds: ti_vec![None; exprs],
 		}
 	}
 
@@ -98,6 +106,11 @@ impl CheckedModule {
 	#[inline]
 	pub fn callee_of(&self, id: ExprId) -> Option<&Callee> {
 		self.call_targets[id].as_ref()
+	}
+
+	#[inline]
+	pub fn try_kind_of(&self, id: ExprId) -> Option<TryKind> {
+		self.try_kinds[id]
 	}
 
 	#[inline]

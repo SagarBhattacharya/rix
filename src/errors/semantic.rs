@@ -289,8 +289,22 @@ pub enum SemaError {
 		span: Span,
 	},
 
-	#[error("`?` try operator is not yet supported")]
-	UnsupportedTryOperator { span: Span },
+	#[error("cannot apply `?` operator to `{found}`; expected `T?` or `T throws E`")]
+	TryOnNonFallible { found: String, span: Span },
+
+	#[error("cannot use `?` on `{found}` in a function returning `{ret}`")]
+	TryInIncompatibleReturn {
+		found: String,
+		ret: String,
+		span: Span,
+	},
+
+	#[error("`?` cannot convert error type `{found}` to `{expected}`")]
+	TryErrorMismatch {
+		expected: String,
+		found: String,
+		span: Span,
+	},
 
 	// --- Calls & Method Dispatch ---
 	#[error("indirect function calls are not supported")]
@@ -599,7 +613,9 @@ impl From<SemaError> for Diagnostic {
 			| SemaError::DuplicateFieldInit { span, .. }
 			| SemaError::FieldInitTypeMismatch { span, .. }
 			| SemaError::MissingStructFields { span, .. }
-			| SemaError::UnsupportedTryOperator { span }
+			| SemaError::TryOnNonFallible { span, .. }
+			| SemaError::TryInIncompatibleReturn { span, .. }
+			| SemaError::TryErrorMismatch { span, .. }
 			| SemaError::IndirectCallUnsupported { span }
 			| SemaError::BuiltinArityMismatch { span, .. }
 			| SemaError::UndefinedFunction { span, .. }

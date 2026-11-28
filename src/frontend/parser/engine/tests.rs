@@ -47,7 +47,7 @@ fn parses_delimited_lists_and_nested_type_annotations() {
 	let ty = parser
 		.parse_type_ann()
 		.expect("expected valid type annotation");
-	
+
 	let TypeAnnKind::Named { name, args } = &ty.kind else {
 		panic!("expected named type");
 	};

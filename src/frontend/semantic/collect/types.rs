@@ -165,7 +165,11 @@ impl TypePool {
 			TypeKind::List(inner) => format!("List[{}]", self.display(inner, ast)),
 			TypeKind::Option(inner) => format!("{}?", self.display(inner, ast)),
 			TypeKind::Result { ok, err } => {
-				format!("{} throws {}", self.display(ok, ast), self.display(err, ast))
+				format!(
+					"{} throws {}",
+					self.display(ok, ast),
+					self.display(err, ast)
+				)
 			}
 			TypeKind::Struct(idx) => self
 				.struct_names

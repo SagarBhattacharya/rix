@@ -2,7 +2,7 @@ use rustc_hash::FxHashSet;
 
 use crate::errors::SemaError;
 use crate::frontend::ast::{BinaryOp, ExprId, ExprKind, FieldInit, Span, Symbol, UnaryOp};
-use crate::frontend::semantic::check::types::VarAccess;
+use crate::frontend::semantic::check::types::{TryKind, VarAccess};
 use crate::frontend::semantic::check::{Checker, LocalBinding};
 use crate::frontend::semantic::collect::types::{TypeId, TypeKind};
 
@@ -141,15 +141,74 @@ impl Checker<'_> {
 
 			ExprKind::Index { object, index } => self.check_index(expr.span, *object, *index),
 
-			ExprKind::Try(inner) => {
-				self.check_expr(*inner);
-				self
-					.errors
-					.push(SemaError::UnsupportedTryOperator { span: expr.span });
-				TypeId::UNKNOWN
-			}
+			ExprKind::Try(inner) => self.check_try(expr_id, expr.span, *inner),
 
 			ExprKind::Error => TypeId::UNKNOWN,
+		}
+	}
+
+	fn check_try(&mut self, expr_id: ExprId, span: Span, inner: ExprId) -> TypeId {
+		let inner_ty = self.check_expr(inner);
+		match (
+			self.env.types.kind(inner_ty),
+			self.env.types.kind(self.current_ret_ty),
+		) {
+			(TypeKind::Option(ok_ty), TypeKind::Option(_) | TypeKind::Unknown) => {
+				self.try_kinds[expr_id] = Some(TryKind::Option);
+				ok_ty
+			}
+			(TypeKind::Option(ok_ty), _) => {
+				self.errors.push(SemaError::TryInIncompatibleReturn {
+					found: self.ty_name(inner_ty),
+					ret: self.ty_name(self.current_ret_ty),
+					span,
+				});
+				ok_ty
+			}
+			(
+				TypeKind::Result {
+					ok: ok_ty,
+					err: err_ty,
+				},
+				TypeKind::Result { err: ret_err, .. },
+			) => {
+				if !self.env.is_assignable(ret_err, err_ty) {
+					self.errors.push(SemaError::TryErrorMismatch {
+						expected: self.ty_name(ret_err),
+						found: self.ty_name(err_ty),
+						span,
+					});
+				}
+				self.try_kinds[expr_id] = Some(TryKind::Result);
+				ok_ty
+			}
+			(TypeKind::Result { ok: ok_ty, .. }, TypeKind::Unknown) => {
+				self.try_kinds[expr_id] = Some(TryKind::Result);
+				ok_ty
+			}
+			(TypeKind::Result { ok: ok_ty, .. }, _) => {
+				self.errors.push(SemaError::TryInIncompatibleReturn {
+					found: self.ty_name(inner_ty),
+					ret: self.ty_name(self.current_ret_ty),
+					span,
+				});
+				ok_ty
+			}
+			(TypeKind::Unknown, TypeKind::Option(_)) => {
+				self.try_kinds[expr_id] = Some(TryKind::Option);
+				TypeId::UNKNOWN
+			}
+			(TypeKind::Unknown, TypeKind::Result { .. }) => {
+				self.try_kinds[expr_id] = Some(TryKind::Result);
+				TypeId::UNKNOWN
+			}
+			_ => {
+				self.errors.push(SemaError::TryOnNonFallible {
+					found: self.ty_name(inner_ty),
+					span,
+				});
+				TypeId::UNKNOWN
+			}
 		}
 	}
 
