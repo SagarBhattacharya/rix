@@ -136,6 +136,15 @@ fn lexes_strings_escapes_and_nested_interpolation() {
 }
 
 #[test]
+fn lexes_nested_interpolated_strings_with_quoted_braces() {
+	let source = r#""${"outer ${"inner"}"}""#;
+	assert_eq!(
+		lex_spanned(source),
+		vec![(Ok(Token::Str), source, 0..source.len())]
+	);
+}
+
+#[test]
 fn skips_comments_and_whitespace() {
 	let src = r"
 		// header comment

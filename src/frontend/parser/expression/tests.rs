@@ -91,3 +91,15 @@ fn desugars_interpolated_strings_and_preserves_error_offsets() {
 		src.find('}').unwrap()
 	);
 }
+
+#[test]
+fn parses_nested_interpolated_strings() {
+	let (ast, expr) = parse_expr_ok(r#""${"outer ${"inner"}"}""#);
+	assert!(matches!(
+		ast[expr].kind,
+		ExprKind::Binary {
+			op: BinaryOp::Add,
+			..
+		}
+	));
+}

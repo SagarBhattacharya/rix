@@ -126,7 +126,7 @@ impl RixProcedureBuilder<'_> {
 			},
 
 			ExprKind::Call { args, .. } => {
-				let lowered_args: Vec<ValueId> = args.iter().map(|&arg| self.lower_expr(arg)).collect();
+				let lowered_args = self.lower_call_args(args);
 				let dst = self.ids.next_value();
 
 				match self
@@ -142,11 +142,7 @@ impl RixProcedureBuilder<'_> {
 						});
 					}
 					Callee::User(callee) => {
-						self.emit(RixInstr::Call {
-							dst,
-							callee: self.ast.resolve(*callee).to_string(),
-							args: lowered_args,
-						});
+						self.emit_direct_call(dst, self.ast.resolve(*callee).to_string(), lowered_args);
 					}
 					Callee::Method(_)
 					| Callee::AssocFn { .. }
@@ -174,18 +170,14 @@ impl RixProcedureBuilder<'_> {
 						target_type,
 						method,
 					} => {
-						let lowered_args: Vec<ValueId> = args.iter().map(|&arg| self.lower_expr(arg)).collect();
+						let lowered_args = self.lower_call_args(args);
 						let mangled = Mangler::inherent_method_id(
 							self.ast.resolve(*target_type),
 							self.ast.resolve(*method),
 						)
 						.to_string();
 						let dst = self.ids.next_value();
-						self.emit(RixInstr::Call {
-							dst,
-							callee: mangled,
-							args: lowered_args,
-						});
+						self.emit_direct_call(dst, mangled, lowered_args);
 						dst
 					}
 					_ => unreachable!("invalid callee for PathCall"),
@@ -196,9 +188,7 @@ impl RixProcedureBuilder<'_> {
 				let recv_val = self.lower_expr(*receiver);
 				let mut call_args = Vec::with_capacity(args.len() + 1);
 				call_args.push(recv_val);
-				for &arg in args {
-					call_args.push(self.lower_expr(arg));
-				}
+				call_args.extend(self.lower_call_args(args));
 
 				let dst = self.ids.next_value();
 				match self
@@ -214,11 +204,7 @@ impl RixProcedureBuilder<'_> {
 						});
 					}
 					Callee::User(callee) => {
-						self.emit(RixInstr::Call {
-							dst,
-							callee: self.ast.resolve(*callee).to_string(),
-							args: call_args,
-						});
+						self.emit_direct_call(dst, self.ast.resolve(*callee).to_string(), call_args);
 					}
 					Callee::StaticMethod {
 						target_type,
@@ -234,11 +220,7 @@ impl RixProcedureBuilder<'_> {
 							}
 							None => Mangler::inherent_method_id(target_str, method_str).to_string(),
 						};
-						self.emit(RixInstr::Call {
-							dst,
-							callee: mangled,
-							args: call_args,
-						});
+						self.emit_direct_call(dst, mangled, call_args);
 					}
 					Callee::InterfaceMethod {
 						interface_id,
@@ -461,6 +443,14 @@ impl RixProcedureBuilder<'_> {
 
 			_ => unreachable!("unsupported assignment target rejected during semantic analysis"),
 		}
+	}
+
+	fn lower_call_args(&mut self, args: &[ExprId]) -> Vec<ValueId> {
+		args.iter().map(|&arg| self.lower_expr(arg)).collect()
+	}
+
+	fn emit_direct_call(&mut self, dst: ValueId, callee: String, args: Vec<ValueId>) {
+		self.emit(RixInstr::Call { dst, callee, args });
 	}
 
 	fn emit_compound_rhs(

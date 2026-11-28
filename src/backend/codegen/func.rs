@@ -56,13 +56,7 @@ impl<'a> QbeFnEmitter<'a> {
 	}
 
 	fn emit_phi(&mut self, qbb: &mut Block, phi: &RixPhi) {
-		// QBE forbids duplicate predecessor labels in a single phi instruction.
-		let mut unique: Vec<(BlockId, ValueId)> = Vec::with_capacity(phi.incoming.len());
-		for &(bb, val) in &phi.incoming {
-			if !unique.iter().any(|(existing_bb, _)| *existing_bb == bb) {
-				unique.push((bb, val));
-			}
-		}
+		let unique = unique_phi_incoming(&phi.incoming);
 
 		match unique.as_slice() {
 			[] => {}
@@ -425,4 +419,40 @@ fn slot_reg(s: SlotId) -> Value {
 #[inline]
 fn block_label(b: BlockId) -> String {
 	format!("b{}", b.0)
+}
+
+fn unique_phi_incoming(incoming: &[(BlockId, ValueId)]) -> Vec<(BlockId, ValueId)> {
+	let mut unique = Vec::with_capacity(incoming.len());
+	let mut seen = FxIndexSet::default();
+
+	for &(bb, val) in incoming {
+		if seen.insert(bb) {
+			unique.push((bb, val));
+		}
+	}
+
+	unique
+}
+
+#[cfg(test)]
+mod tests {
+	use super::unique_phi_incoming;
+	use crate::backend::rix_ir::{BlockId, ValueId};
+
+	#[test]
+	fn deduplicates_phi_predecessors_preserving_first_value_and_order() {
+		assert_eq!(
+			unique_phi_incoming(&[
+				(BlockId(3), ValueId(30)),
+				(BlockId(1), ValueId(10)),
+				(BlockId(3), ValueId(31)),
+				(BlockId(2), ValueId(20)),
+			]),
+			vec![
+				(BlockId(3), ValueId(30)),
+				(BlockId(1), ValueId(10)),
+				(BlockId(2), ValueId(20)),
+			]
+		);
+	}
 }

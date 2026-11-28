@@ -148,36 +148,69 @@ fn parse_float(lex: &mut Lexer<'_, Token>) -> Option<f64> {
 	lex.slice().replace('_', "").parse().ok()
 }
 
+pub(crate) fn scan_interpolation_brace(bytes: &[u8], start: usize) -> Option<usize> {
+	let mut depth = 1usize;
+	let mut i = start;
+
+	while i < bytes.len() {
+		match bytes[i] {
+			b'\\' => i += 2,
+			b'"' => i = scan_quoted_string(bytes, i)?,
+			b'{' => {
+				depth += 1;
+				i += 1;
+			}
+			b'}' => {
+				depth -= 1;
+				if depth == 0 {
+					return Some(i);
+				}
+				i += 1;
+			}
+			_ => i += 1,
+		}
+	}
+
+	None
+}
+
+fn scan_quoted_string(bytes: &[u8], start: usize) -> Option<usize> {
+	let mut i = start + 1;
+
+	while i < bytes.len() {
+		match bytes[i] {
+			b'\\' => i += 2,
+			b'"' => return Some(i + 1),
+			b'$' if bytes.get(i + 1) == Some(&b'{') => {
+				let close = scan_interpolation_brace(bytes, i + 2)?;
+				i = close + 1;
+			}
+			_ => i += 1,
+		}
+	}
+
+	None
+}
+
 fn lex_string(lex: &mut Lexer<'_, Token>) -> bool {
 	let bytes = lex.remainder().as_bytes();
-	let mut iter = bytes.iter().enumerate();
-	let mut depth = 0usize;
+	let mut i = 0usize;
 
-	while let Some((i, &b)) = iter.next() {
-		match b {
-			b'\\' => {
-				iter.next();
-			}
-			b'"' if depth == 0 => {
+	while i < bytes.len() {
+		match bytes[i] {
+			b'\\' => i += 2,
+			b'"' => {
 				lex.bump(i + 1);
 				return true;
 			}
-			b'"' => {
-				while let Some((_, &c)) = iter.next() {
-					if c == b'\\' {
-						iter.next();
-					} else if c == b'"' {
-						break;
-					}
-				}
-			}
 			b'$' if bytes.get(i + 1) == Some(&b'{') => {
-				depth += 1;
-				iter.next();
+				let Some(close) = scan_interpolation_brace(bytes, i + 2) else {
+					lex.bump(bytes.len());
+					return true;
+				};
+				i = close + 1;
 			}
-			b'{' if depth > 0 => depth += 1,
-			b'}' if depth > 0 => depth -= 1,
-			_ => {}
+			_ => i += 1,
 		}
 	}
 

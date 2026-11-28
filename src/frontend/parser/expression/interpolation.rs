@@ -1,5 +1,6 @@
 use crate::errors::ParseError;
 use crate::frontend::ast::{BinaryOp, ExprId, ExprKind, Span};
+use crate::frontend::lexer::scan_interpolation_brace;
 use crate::frontend::parser::engine::Parser;
 use crate::frontend::parser::engine::shared::unescape_literal;
 
@@ -78,7 +79,7 @@ impl Parser<'_, '_> {
 		lit_end: u32,
 	) -> Result<(ExprId, usize), ()> {
 		let expr_start = dollar_idx + 2;
-		let Some(close_idx) = scan_interpolated_brace(inner.as_bytes(), expr_start) else {
+		let Some(close_idx) = scan_interpolation_brace(inner.as_bytes(), expr_start) else {
 			self.diag.emit(ParseError::UnclosedInterpolation {
 				span: Span::new(base + dollar_idx as u32, lit_end),
 			});
@@ -154,36 +155,6 @@ impl Parser<'_, '_> {
 		}
 		acc
 	}
-}
-
-/// Finds the matching `}` for `${...}` starting at `start`, accounting for nested braces
-/// and quoted sub-strings. Returns the byte index of `}` inside `bytes`.
-fn scan_interpolated_brace(bytes: &[u8], start: usize) -> Option<usize> {
-	let mut iter = bytes.iter().enumerate().skip(start);
-	let mut depth = 1usize;
-
-	while let Some((j, &b)) = iter.next() {
-		match b {
-			b'"' => {
-				while let Some((_, &c)) = iter.next() {
-					if c == b'\\' {
-						iter.next();
-					} else if c == b'"' {
-						break;
-					}
-				}
-			}
-			b'{' => depth += 1,
-			b'}' => {
-				depth -= 1;
-				if depth == 0 {
-					return Some(j);
-				}
-			}
-			_ => {}
-		}
-	}
-	None
 }
 
 #[inline]

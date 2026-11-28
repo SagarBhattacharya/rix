@@ -22,7 +22,49 @@ pub fn emit_qbe(module: &RixModule) -> String {
 		qbe_mod.add_function(QbeFnEmitter::emit_procedure(proc, &module.string_literals));
 	}
 
-	// `qbe::Instr::Call` unconditionally prefixes `$` to the callee string;
-	// rewrite indirect register calls (`call $%vN`) to valid QBE syntax (`call %vN`).
-	qbe_mod.to_string().replace("call $%", "call %")
+	fix_indirect_call_syntax(qbe_mod.to_string())
+}
+
+fn fix_indirect_call_syntax(qbe: String) -> String {
+	let mut output = String::with_capacity(qbe.len());
+
+	for line in qbe.split_inclusive('\n') {
+		let trimmed = line.trim_start();
+		if trimmed.starts_with('%') && trimmed.contains("=l call $%") {
+			output.push_str(&line.replacen("call $%", "call %", 1));
+		} else {
+			output.push_str(line);
+		}
+	}
+
+	output
+}
+
+#[cfg(test)]
+mod tests {
+	use super::fix_indirect_call_syntax;
+
+	#[test]
+	fn only_fixes_indirect_call_instructions() {
+		let qbe = concat!(
+			"data $message = { b \"call $%literal\" }\n",
+			"function $f() {\n",
+			"@entry\n",
+			"\t%v0 =l call $%v1(l %v2)\n",
+			"\t%v3 =l call $named(l %v2)\n",
+			"}\n",
+		);
+
+		assert_eq!(
+			fix_indirect_call_syntax(qbe.to_string()),
+			concat!(
+				"data $message = { b \"call $%literal\" }\n",
+				"function $f() {\n",
+				"@entry\n",
+				"\t%v0 =l call %v1(l %v2)\n",
+				"\t%v3 =l call $named(l %v2)\n",
+				"}\n",
+			)
+		);
+	}
 }
