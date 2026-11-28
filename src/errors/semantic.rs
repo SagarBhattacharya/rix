@@ -475,6 +475,9 @@ pub enum SemaError {
 	#[error("float and string literal patterns are not yet supported")]
 	UnsupportedLiteralPattern { span: Span },
 
+	#[error("cannot redefine built-in type `{name}`")]
+	ReservedBuiltinType { name: String, span: Span },
+
 	#[error("non-exhaustive patterns: {missing}")]
 	NonExhaustiveMatch { missing: String, span: Span },
 }
@@ -565,6 +568,7 @@ impl From<SemaError> for Diagnostic {
 			SemaError::InvalidMainArity { span, .. }
 			| SemaError::RedefineBuiltin { span, .. }
 			| SemaError::InterfaceMethodMissingSelf { span, .. }
+			| SemaError::ReservedBuiltinType { span, .. }
 			| SemaError::SelfNotFirstParam { span }
 			| SemaError::SelfOutsideImpl { span }
 			| SemaError::ImplForInterface { span, .. }

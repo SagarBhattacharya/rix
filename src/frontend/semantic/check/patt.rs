@@ -496,7 +496,7 @@ impl Checker<'_> {
 			}
 
 			// Gradually typed (`Unknown`) scrutinee without enum arms: allow, emit `__rix_rt_trap` fallback.
-			TypeKind::Unknown => false,
+			TypeKind::Option(_) | TypeKind::Result { .. } | TypeKind::Unknown => false,
 		}
 	}
 

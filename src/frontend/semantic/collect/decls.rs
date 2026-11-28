@@ -17,14 +17,14 @@ use crate::frontend::semantic::collect::{Collector, DeclaredType};
 impl Collector<'_> {
 	pub(super) fn preregister_nominal_types(&mut self, program: &Program) {
 		let mut struct_id_seq = 0u32;
-		let mut enum_id_seq = 0u16;
+		let mut enum_id_seq = 2u16; // 0 = Option, 1 = Result                                                                                     
 		let mut interface_id_seq = 0u32;
 
 		for &item_id in &program.items {
 			let item = &self.ast[item_id];
 			match &item.kind {
 				ItemKind::Struct(decl) => {
-					if self.reject_duplicate_type(decl.name, decl.span) {
+					if self.reject_reserved_or_duplicate_type(decl.name, decl.span) {
 						continue;
 					}
 					let type_id = struct_id_seq;
@@ -35,7 +35,7 @@ impl Collector<'_> {
 						.insert(decl.name, DeclaredType::Struct(type_id, decl.span));
 				}
 				ItemKind::Enum(decl) => {
-					if self.reject_duplicate_type(decl.name, decl.span) {
+					if self.reject_reserved_or_duplicate_type(decl.name, decl.span) {
 						continue;
 					}
 					let enum_id = enum_id_seq;
@@ -46,7 +46,7 @@ impl Collector<'_> {
 						.insert(decl.name, DeclaredType::Enum(enum_id, decl.span));
 				}
 				ItemKind::Interface(decl) => {
-					if self.reject_duplicate_type(decl.name, decl.span) {
+					if self.reject_reserved_or_duplicate_type(decl.name, decl.span) {
 						continue;
 					}
 					let interface_id = interface_id_seq;
@@ -61,14 +61,22 @@ impl Collector<'_> {
 		}
 	}
 
-	fn reject_duplicate_type(&mut self, name: Symbol, span: Span) -> bool {
+	fn reject_reserved_or_duplicate_type(&mut self, name: Symbol, span: Span) -> bool {
+		let name_str = self.sym_name(name);
+		if matches!(name_str, "Option" | "Result") {
+			self.errors.push(SemaError::ReservedBuiltinType {
+				name: name_str.to_string(),
+				span,
+			});
+			return true;
+		}
 		let prev_span = self.type_names.get(&name).map(|&kind| match kind {
 			DeclaredType::Struct(_, s) | DeclaredType::Enum(_, s) | DeclaredType::Interface(_, s) => s,
 		});
 
 		if let Some(prev) = prev_span {
 			self.errors.push(SemaError::DuplicateType {
-				name: self.sym_name(name).to_string(),
+				name: name_str.to_string(),
 				span,
 				first_defined: prev,
 			});
@@ -219,10 +227,11 @@ impl Collector<'_> {
 				});
 			}
 
-			let ret_type = sig
-				.ret_type
-				.as_ref()
-				.map_or(TypeId::UNIT, |ann| self.resolve_ann(ann));
+			let ret_type = self.resolve_callable_return(
+				sig.ret_type.as_ref(),
+				sig.throws_type.as_ref(),
+				TypeId::UNIT,
+			);
 
 			let slot_idx = u32::try_from(methods.len()).expect("too many interface methods");
 			methods.insert(
@@ -282,10 +291,11 @@ impl Collector<'_> {
 			}
 		}
 
-		let ret_type = decl
-			.ret_type
-			.as_ref()
-			.map_or(TypeId::UNKNOWN, |ann| self.resolve_ann(ann));
+		let ret_type = self.resolve_callable_return(
+			decl.ret_type.as_ref(),
+			decl.throws_type.as_ref(),
+			TypeId::UNKNOWN,
+		);
 
 		self.env.fn_sigs.insert(
 			decl.name,

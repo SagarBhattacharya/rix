@@ -6,6 +6,9 @@ use crate::frontend::ast::{AstRepo, Span, Symbol, TypeAnn, TypeAnnKind};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TypeId(pub u32);
 
+pub const OPTION_ENUM_ID: u16 = 0;
+pub const RESULT_ENUM_ID: u16 = 1;
+
 impl TypeId {
 	pub const UNKNOWN: Self = Self(0);
 	pub const INT: Self = Self(1);
@@ -25,6 +28,8 @@ pub enum TypeKind {
 	Str,
 	Unit,
 	List(TypeId),
+	Option(TypeId),
+	Result { ok: TypeId, err: TypeId },
 	Struct(u32),
 	Enum(u16),
 	Interface(u32),
@@ -77,6 +82,18 @@ impl TypePool {
 		self.intern(TypeKind::List(elem))
 	}
 
+	/// Interns `T?` (`Option[T]`) and returns its canonical [`TypeId`].
+	#[inline]
+	pub fn intern_option(&mut self, inner: TypeId) -> TypeId {
+		self.intern(TypeKind::Option(inner))
+	}
+
+	/// Interns `T throws E` (`Result[T, E]`) and returns its canonical [`TypeId`].
+	#[inline]
+	pub fn intern_result(&mut self, ok: TypeId, err: TypeId) -> TypeId {
+		self.intern(TypeKind::Result { ok, err })
+	}
+
 	/// Interns nominal struct `type_id` and records its interned [`Symbol`] for diagnostics.
 	pub fn intern_struct(&mut self, type_id: u32, name: Symbol) -> TypeId {
 		let idx = type_id as usize;
@@ -118,8 +135,20 @@ impl TypePool {
 		if expected == actual || expected == TypeId::UNKNOWN || actual == TypeId::UNKNOWN {
 			return true;
 		}
+
 		match (self.kind(expected), self.kind(actual)) {
 			(TypeKind::List(e), TypeKind::List(a)) => self.is_assignable(e, a),
+			(TypeKind::Option(e), TypeKind::Option(a)) => self.is_assignable(e, a),
+			(
+				TypeKind::Result {
+					ok: e_ok,
+					err: e_err,
+				},
+				TypeKind::Result {
+					ok: a_ok,
+					err: a_err,
+				},
+			) => self.is_assignable(e_ok, a_ok) && self.is_assignable(e_err, a_err),
 			_ => false,
 		}
 	}
@@ -134,6 +163,10 @@ impl TypePool {
 			TypeKind::Str => "Str".to_string(),
 			TypeKind::Unit => "Unit".to_string(),
 			TypeKind::List(inner) => format!("List[{}]", self.display(inner, ast)),
+			TypeKind::Option(inner) => format!("{}?", self.display(inner, ast)),
+			TypeKind::Result { ok, err } => {
+				format!("{} throws {}", self.display(ok, ast), self.display(err, ast))
+			}
 			TypeKind::Struct(idx) => self
 				.struct_names
 				.get(idx as usize)
@@ -183,9 +216,12 @@ where
 {
 	let (name, args) = match &ann.kind {
 		TypeAnnKind::Named { name, args } => (*name, args.as_slice()),
-		TypeAnnKind::Optional(_) => return TypeId::UNKNOWN, // wired in Step 2
+		TypeAnnKind::Optional(inner) => {
+			let inner_ty = resolve_type_ann(ast, inner, lookup_nominal, pool, errors);
+			return pool.intern_option(inner_ty);
+		}
 	};
-	
+
 	match ast.resolve(name) {
 		"Int" => {
 			reject_type_args(ast, name, args, ann.span, errors);
@@ -243,11 +279,11 @@ where
 }
 
 fn reject_type_args(
-	ast: &AstRepo, 
+	ast: &AstRepo,
 	name: Symbol,
 	args: &[TypeAnn],
 	span: Span,
-	errors: &mut Vec<SemaError>
+	errors: &mut Vec<SemaError>,
 ) {
 	if !args.is_empty() {
 		errors.push(SemaError::UnexpectedTypeArgs {

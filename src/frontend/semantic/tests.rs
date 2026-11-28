@@ -396,3 +396,33 @@ fn enforces_final_immutability_and_collection_element_types() {
 		Some(VarAccess::Mutable)
 	);
 }
+
+#[test]
+fn resolves_optional_and_throws_types_and_rejects_builtin_redefinition() {
+	let src = r#"
+		enum Option { X }
+		struct Result { a: Int }
+		interface Store {
+			fn get(self, id: Int) -> Str? throws Str;
+		}
+		struct MemStore {}
+		impl Store for MemStore {
+			fn get(self, id: Int) -> Str throws Str { Result::Ok("ok") }
+		}
+		fn main() {}
+	"#;
+	let errors = analyze_sema_errors(src);
+	assert!(errors.iter().any(|e| matches!(
+ 		e,
+		SemaError::ReservedBuiltinType { name, .. } if name == "Option"
+  )));
+	assert!(errors.iter().any(|e| matches!(
+    e,
+    SemaError::ReservedBuiltinType { name, .. } if name == "Result"
+  )));
+	assert!(errors.iter().any(|e| matches!(
+   	e,
+    SemaError::InterfaceReturnTypeMismatch { method, actual, expected, .. }
+    if method == "get" && actual == "Str throws Str" && expected == "Str? throws Str"
+  )));
+}

@@ -63,10 +63,11 @@ impl Collector<'_> {
 			}
 
 			let (has_self, params) = self.collect_method_params(&method.params);
-			let ret_type = method
-				.ret_type
-				.as_ref()
-				.map_or(TypeId::UNIT, |ann| self.resolve_ann(ann));
+			let ret_type = self.resolve_callable_return(
+				method.ret_type.as_ref(),
+				method.throws_type.as_ref(),
+				TypeId::UNIT,
+			);
 
 			let sig = FnSigInfo {
 				params,
@@ -198,10 +199,11 @@ impl Collector<'_> {
 	) -> Option<(FnSigInfo, bool)> {
 		let m_str = self.sym_name(method.name);
 		let (has_self, params) = self.collect_method_params(&method.params);
-		let ret_type = method
-			.ret_type
-			.as_ref()
-			.map_or(TypeId::UNIT, |ann| self.resolve_ann(ann));
+		let ret_type = self.resolve_callable_return(
+			method.ret_type.as_ref(),
+			method.throws_type.as_ref(),
+			TypeId::UNIT,
+		);
 
 		let Some(expected_sig) = iface_info.methods.get(&method.name) else {
 			self.errors.push(SemaError::MethodNotInInterface {

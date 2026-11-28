@@ -156,6 +156,26 @@ impl<'a> Collector<'a> {
 
 		(has_self, params)
 	}
+
+	pub(super) fn resolve_callable_return(
+		&mut self,
+		ret_type: Option<&TypeAnn>,
+		throws_type: Option<&TypeAnn>,
+		default_ret: TypeId,
+	) -> TypeId {
+		let ok = match ret_type {
+			Some(ann) => self.resolve_ann(ann),
+			None if throws_type.is_some() => TypeId::UNIT,
+			None => default_ret,
+		};
+		match throws_type {
+			Some(err_ann) => {
+				let err = self.resolve_ann(err_ann);
+				self.env.types.intern_result(ok, err)
+			}
+			None => ok,
+		}
+	}
 }
 
 pub(in crate::frontend::semantic) fn collect_program(

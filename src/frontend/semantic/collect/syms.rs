@@ -102,6 +102,17 @@ impl SymbolEnv {
 				self.implemented_interfaces.contains(&(actual, iface_id))
 			}
 			(TypeKind::List(e), TypeKind::List(a)) => self.is_assignable(e, a),
+			(TypeKind::Option(e), TypeKind::Option(a)) => self.is_assignable(e, a),
+			(
+				TypeKind::Result {
+					ok: e_ok,
+					err: e_err,
+				},
+				TypeKind::Result {
+					ok: a_ok,
+					err: a_err,
+				},
+			) => self.is_assignable(e_ok, a_ok) && self.is_assignable(e_err, a_err),
 			_ => false,
 		}
 	}
