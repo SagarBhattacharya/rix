@@ -7,6 +7,7 @@ use crate::frontend::ast::{
 	EnumInitPayload, EnumPatternPayload, ExprId, MatchArm, PatternId, PatternKind, Symbol,
 };
 use crate::frontend::semantic::collect::syms::VariantShape;
+use crate::frontend::semantic::collect::types::{OPTION_ENUM_ID, RESULT_ENUM_ID};
 
 impl RixProcedureBuilder<'_> {
 	pub(super) fn lower_enum_init(
@@ -15,26 +16,35 @@ impl RixProcedureBuilder<'_> {
 		variant: Symbol,
 		payload: &EnumInitPayload,
 	) -> ValueId {
-		let enum_info = &self.resolved.enum_defs[&enum_name];
-		let enum_id = enum_info.enum_id;
-		let var_info = &enum_info.variants[&variant];
-		let variant_idx = var_info.variant_idx;
-
-		let slot_values: Vec<ValueId> = match (&var_info.shape, payload) {
-			(VariantShape::Unit, EnumInitPayload::Unit) => Vec::new(),
-			(VariantShape::Tuple(_), EnumInitPayload::Tuple(exprs)) => {
-				exprs.iter().map(|&e| self.lower_expr(e)).collect()
-			}
-			(VariantShape::Struct { fields }, EnumInitPayload::Struct(inits)) => {
-				let field_order: Vec<Symbol> = fields.keys().cloned().collect();
-				let mut evaluated = FxHashMap::with_capacity_and_hasher(inits.len(), Default::default());
-
-				for init in inits {
-					evaluated.insert(init.name.clone(), self.lower_expr(init.value));
+		let (enum_id, variant_idx, slot_values) = if let Some((enum_id, variant_idx)) =
+			builtin_enum_variant(self.ast.resolve(enum_name), self.ast.resolve(variant))
+		{
+			let slots = match payload {
+				EnumInitPayload::Unit => Vec::new(),
+				EnumInitPayload::Tuple(exprs) => exprs.iter().map(|&e| self.lower_expr(e)).collect(),
+				EnumInitPayload::Struct(_) => unreachable!("built-in enums have no struct variants"),
+			};
+			(enum_id, variant_idx, slots)
+		} else {
+			let enum_info = &self.resolved.enum_defs[&enum_name];
+			let var_info = &enum_info.variants[&variant];
+			let slots: Vec<ValueId> = match (&var_info.shape, payload) {
+				(VariantShape::Unit, EnumInitPayload::Unit) => Vec::new(),
+				(VariantShape::Tuple(_), EnumInitPayload::Tuple(exprs)) => {
+					exprs.iter().map(|&e| self.lower_expr(e)).collect()
 				}
-				field_order.iter().map(|fname| evaluated[fname]).collect()
-			}
-			_ => unreachable!("enum payload validated by sema"),
+				(VariantShape::Struct { fields }, EnumInitPayload::Struct(inits)) => {
+					let field_order: Vec<Symbol> = fields.keys().cloned().collect();
+					let mut evaluated = FxHashMap::with_capacity_and_hasher(inits.len(), Default::default());
+
+					for init in inits {
+						evaluated.insert(init.name.clone(), self.lower_expr(init.value));
+					}
+					field_order.iter().map(|fname| evaluated[fname]).collect()
+				}
+				_ => unreachable!("enum payload validated by sema"),
+			};
+			(enum_info.enum_id, var_info.variant_idx, slots)
 		};
 
 		let slot_count = u16::try_from(slot_values.len()).expect("too many enum payload slots");
@@ -156,33 +166,34 @@ impl RixProcedureBuilder<'_> {
 				variant,
 				payload,
 			} => {
+				if let Some((enum_id, variant_idx)) =
+					builtin_enum_variant(self.ast.resolve(*enum_name), self.ast.resolve(*variant))
+				{
+					self.emit_enum_tag_branch(val, enum_id, variant_idx, on_fail);
+					match payload {
+						EnumPatternPayload::Unit => {}
+						EnumPatternPayload::Tuple(sub_pats) => {
+							self.lower_tuple_subpatterns(val, sub_pats, on_fail);
+						}
+						EnumPatternPayload::Struct(_) => {
+							unreachable!("built-in enums have no struct variants");
+						}
+					}
+					return;
+				}
+
 				let enum_info = &self.resolved.enum_defs[enum_name];
 				let enum_id = enum_info.enum_id;
 				let var_info = &enum_info.variants[variant];
 				let variant_idx = var_info.variant_idx;
 
-				let actual_tag = self.ids.next_value();
-				self.emit(RixInstr::EnumTag {
-					dst: actual_tag,
-					val,
-					enum_id,
-				});
-				let expected_tag = self.emit_const(Tagged::tag_int(i64::from(variant_idx)));
-				self.emit_eq_branch(actual_tag, expected_tag, on_fail);
+				self.emit_enum_tag_branch(val, enum_id, variant_idx, on_fail);
 
 				match (&var_info.shape, payload) {
 					(VariantShape::Unit, EnumPatternPayload::Unit) => {}
 
 					(VariantShape::Tuple(_), EnumPatternPayload::Tuple(sub_pats)) => {
-						for (idx, &sub_pat) in sub_pats.iter().enumerate() {
-							let item_val = self.ids.next_value();
-							self.emit(RixInstr::EnumSlotGet {
-								dst: item_val,
-								val,
-								slot_idx: idx as u16,
-							});
-							self.lower_pattern(item_val, sub_pat, on_fail);
-						}
+						self.lower_tuple_subpatterns(val, sub_pats, on_fail);
 					}
 
 					(VariantShape::Struct { fields }, EnumPatternPayload::Struct(fps)) => {
@@ -219,6 +230,35 @@ impl RixProcedureBuilder<'_> {
 		}
 	}
 
+	fn emit_enum_tag_branch(
+		&mut self,
+		val: ValueId,
+		enum_id: u16,
+		variant_idx: u32,
+		on_fail: BlockId,
+	) {
+		let actual_tag = self.ids.next_value();
+		self.emit(RixInstr::EnumTag {
+			dst: actual_tag,
+			val,
+			enum_id,
+		});
+		let expected_tag = self.emit_const(Tagged::tag_int(i64::from(variant_idx)));
+		self.emit_eq_branch(actual_tag, expected_tag, on_fail);
+	}
+
+	fn lower_tuple_subpatterns(&mut self, val: ValueId, sub_pats: &[PatternId], on_fail: BlockId) {
+		for (idx, &sub_pat) in sub_pats.iter().enumerate() {
+			let item_val = self.ids.next_value();
+			self.emit(RixInstr::EnumSlotGet {
+				dst: item_val,
+				val,
+				slot_idx: idx as u16,
+			});
+			self.lower_pattern(item_val, sub_pat, on_fail);
+		}
+	}
+
 	fn emit_eq_branch(&mut self, lhs: ValueId, rhs: ValueId, on_fail: BlockId) {
 		let eq = self.ids.next_value();
 		self.emit(RixInstr::Binary {
@@ -235,5 +275,15 @@ impl RixProcedureBuilder<'_> {
 			else_bb: on_fail,
 		});
 		self.switch_to(pass_bb);
+	}
+}
+
+fn builtin_enum_variant(enum_str: &str, var_str: &str) -> Option<(u16, u32)> {
+	match (enum_str, var_str) {
+		("Option", "Some") => Some((OPTION_ENUM_ID, 0)),
+		("Option", "None") => Some((OPTION_ENUM_ID, 1)),
+		("Result", "Ok") => Some((RESULT_ENUM_ID, 0)),
+		("Result", "Err") => Some((RESULT_ENUM_ID, 1)),
+		_ => None,
 	}
 }
