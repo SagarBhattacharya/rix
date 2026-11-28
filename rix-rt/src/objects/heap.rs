@@ -1,5 +1,5 @@
-use rix_abi::{HeapHeader, HeapKind, Tagged};
 use crate::utils::panic::abort_with_fmt;
+use rix_abi::{HeapHeader, HeapKind, Tagged};
 
 /// Validates that `val` is a non-null heap pointer of kind `expected` and casts it to `&'static mut T`.
 ///

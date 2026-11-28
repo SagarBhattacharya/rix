@@ -3,14 +3,13 @@ use rustc_hash::FxHashMap;
 
 use crate::FxIndexMap;
 use crate::backend::rix_ir::StructLayout;
+use crate::errors::SemaError;
 use crate::frontend::ast::{
 	EnumDecl, FieldDef, FnDecl, InterfaceDecl, ItemKind, Param, Program, Span, StructDecl, Symbol,
 	VariantKind,
 };
-use crate::errors::SemaError;
 use crate::frontend::semantic::collect::syms::{
-	EnumInfo, FnSigInfo, InterfaceInfo, InterfaceMethodInfo, StructInfo, VariantInfo,
-	VariantShape,
+	EnumInfo, FnSigInfo, InterfaceInfo, InterfaceMethodInfo, StructInfo, VariantInfo, VariantShape,
 };
 use crate::frontend::semantic::collect::types::TypeId;
 use crate::frontend::semantic::collect::{Collector, DeclaredType};
@@ -31,7 +30,8 @@ impl Collector<'_> {
 					let type_id = struct_id_seq;
 					struct_id_seq += 1;
 					self.env.types.intern_struct(type_id, decl.name);
-					self.type_names
+					self
+						.type_names
 						.insert(decl.name, DeclaredType::Struct(type_id, decl.span));
 				}
 				ItemKind::Enum(decl) => {
@@ -41,7 +41,8 @@ impl Collector<'_> {
 					let enum_id = enum_id_seq;
 					enum_id_seq += 1;
 					self.env.types.intern_enum(enum_id, decl.name);
-					self.type_names
+					self
+						.type_names
 						.insert(decl.name, DeclaredType::Enum(enum_id, decl.span));
 				}
 				ItemKind::Interface(decl) => {
@@ -51,7 +52,8 @@ impl Collector<'_> {
 					let interface_id = interface_id_seq;
 					interface_id_seq += 1;
 					self.env.types.intern_interface(interface_id, decl.name);
-					self.type_names
+					self
+						.type_names
 						.insert(decl.name, DeclaredType::Interface(interface_id, decl.span));
 				}
 				_ => {}
@@ -61,9 +63,7 @@ impl Collector<'_> {
 
 	fn reject_duplicate_type(&mut self, name: Symbol, span: Span) -> bool {
 		let prev_span = self.type_names.get(&name).map(|&kind| match kind {
-			DeclaredType::Struct(_, s)
-			| DeclaredType::Enum(_, s)
-			| DeclaredType::Interface(_, s) => s,
+			DeclaredType::Struct(_, s) | DeclaredType::Enum(_, s) | DeclaredType::Interface(_, s) => s,
 		});
 
 		if let Some(prev) = prev_span {
@@ -73,7 +73,9 @@ impl Collector<'_> {
 				first_defined: prev,
 			});
 			true
-		} else { false }
+		} else {
+			false
+		}
 	}
 
 	pub(super) fn register_struct(&mut self, decl: &StructDecl, type_id: u32) {
@@ -99,7 +101,10 @@ impl Collector<'_> {
 
 		self.env.struct_layouts.push(StructLayout {
 			name: self.sym_name(decl.name).to_string(),
-			fields: fields.keys().map(|&s| self.sym_name(s).to_string()).collect(),
+			fields: fields
+				.keys()
+				.map(|&s| self.sym_name(s).to_string())
+				.collect(),
 		});
 
 		self.env.struct_defs.insert(
@@ -179,7 +184,7 @@ impl Collector<'_> {
 				});
 				continue;
 			}
-			
+
 			let ty = self.resolve_ann(&f.type_ann);
 			spans.insert(f.name, f.span);
 			fields.insert(f.name, ty);

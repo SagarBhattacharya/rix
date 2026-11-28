@@ -1,8 +1,8 @@
-use enumset::enum_set;
 use crate::frontend::ast::{Block, ExprId, ExprKind, MatchArm};
 use crate::frontend::lexer::{Token, TokenKind};
 use crate::frontend::parser::engine::Parser;
 use crate::frontend::parser::engine::recovery::TokenSet;
+use enumset::enum_set;
 
 const MATCH_ARM_RECOVERY: TokenSet = enum_set!(TokenKind::Comma | TokenKind::RBrace);
 
@@ -84,10 +84,7 @@ impl Parser<'_, '_> {
 		}
 
 		let close = self.expect(Token::RBrace, "expected `}` after match arms")?;
-		Ok(self.alloc_expr(
-			ExprKind::Match { scrutinee, arms },
-			start.merge(close.span),
-		))
+		Ok(self.alloc_expr(ExprKind::Match { scrutinee, arms }, start.merge(close.span)))
 	}
 
 	/// `MatchArm = Pattern "=>" ( Block | Expr ) ;`

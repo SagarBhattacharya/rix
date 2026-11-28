@@ -1,9 +1,11 @@
-use rustc_hash::FxHashMap;
 use rix_abi::{InternalFn, Tagged};
+use rustc_hash::FxHashMap;
 
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::{BlockId, IrBinOp, RixInstr, RixPhi, RixTerm, ValueId};
-use crate::frontend::ast::{EnumInitPayload, EnumPatternPayload, ExprId, MatchArm, PatternId, PatternKind, Symbol};
+use crate::frontend::ast::{
+	EnumInitPayload, EnumPatternPayload, ExprId, MatchArm, PatternId, PatternKind, Symbol,
+};
 use crate::frontend::semantic::collect::syms::VariantShape;
 
 impl RixProcedureBuilder<'_> {
@@ -25,9 +27,7 @@ impl RixProcedureBuilder<'_> {
 			}
 			(VariantShape::Struct { fields }, EnumInitPayload::Struct(inits)) => {
 				let field_order: Vec<Symbol> = fields.keys().cloned().collect();
-				let mut evaluated = FxHashMap::with_capacity_and_hasher(
-					inits.len(), Default::default()
-				);
+				let mut evaluated = FxHashMap::with_capacity_and_hasher(inits.len(), Default::default());
 
 				for init in inits {
 					evaluated.insert(init.name.clone(), self.lower_expr(init.value));
@@ -37,8 +37,7 @@ impl RixProcedureBuilder<'_> {
 			_ => unreachable!("enum payload validated by sema"),
 		};
 
-		let slot_count = u16::try_from(slot_values.len())
-			.expect("too many enum payload slots");
+		let slot_count = u16::try_from(slot_values.len()).expect("too many enum payload slots");
 
 		let dst = self.ids.next_value();
 		self.emit(RixInstr::EnumNew {
@@ -189,7 +188,11 @@ impl RixProcedureBuilder<'_> {
 					(VariantShape::Struct { fields }, EnumPatternPayload::Struct(fps)) => {
 						let slots: Vec<usize> = fps
 							.iter()
-							.map(|fp| fields.get_index_of(&fp.name).expect("field validated by sema"))
+							.map(|fp| {
+								fields
+									.get_index_of(&fp.name)
+									.expect("field validated by sema")
+							})
 							.collect();
 
 						for (fp, slot_idx) in fps.iter().zip(slots) {

@@ -1,6 +1,6 @@
 use crate::frontend::ast::{
-	EnumDecl, FieldDef, ImplBlock, InterfaceDecl, ItemId, ItemKind,
-	Program, Span, StructDecl, VariantDef, VariantKind,
+	EnumDecl, FieldDef, ImplBlock, InterfaceDecl, ItemId, ItemKind, Program, Span, StructDecl,
+	VariantDef, VariantKind,
 };
 use crate::frontend::lexer::Token;
 use crate::frontend::parser::engine::Parser;
@@ -149,8 +149,11 @@ impl Parser<'_, '_> {
 		let (name, _) = self.expect_ident("expected interface name")?;
 		self.expect(Token::LBrace, "expected `{` after interface name")?;
 
-		let (methods, close) =
-			self.parse_member_list(true, "expected `}` after interface methods", Self::parse_fn_sig)?;
+		let (methods, close) = self.parse_member_list(
+			true,
+			"expected `}` after interface methods",
+			Self::parse_fn_sig,
+		)?;
 
 		Ok(InterfaceDecl {
 			name,
@@ -173,12 +176,11 @@ impl Parser<'_, '_> {
 
 		self.expect(Token::LBrace, "expected `{` after impl header")?;
 
-		let (methods, close) =
-			self.parse_member_list(
-				false, 
-				"expected `}` after impl methods", 
-				Self::parse_fn_decl
-			)?;
+		let (methods, close) = self.parse_member_list(
+			false,
+			"expected `}` after impl methods",
+			Self::parse_fn_decl,
+		)?;
 
 		Ok(ImplBlock {
 			interface_name,

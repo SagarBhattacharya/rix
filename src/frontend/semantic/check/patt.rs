@@ -1,6 +1,7 @@
 use rustc_hash::FxHashSet;
 
 use crate::FxIndexMap;
+use crate::errors::SemaError;
 use crate::frontend::ast::{
 	EnumInitPayload, EnumPatternPayload, ExprId, FieldInit, MatchArm, PatternId, PatternKind, Span,
 	Symbol,
@@ -8,7 +9,6 @@ use crate::frontend::ast::{
 use crate::frontend::semantic::check::{Checker, LocalBinding};
 use crate::frontend::semantic::collect::syms::VariantShape;
 use crate::frontend::semantic::collect::types::{TypeId, TypeKind};
-use crate::errors::SemaError;
 
 impl Checker<'_> {
 	pub(super) fn check_enum_init(
@@ -374,9 +374,9 @@ impl Checker<'_> {
 			}
 
 			PatternKind::Float(_) | PatternKind::Str(_) => {
-				self.errors.push(SemaError::UnsupportedLiteralPattern {
-					span: pattern.span,
-				});
+				self
+					.errors
+					.push(SemaError::UnsupportedLiteralPattern { span: pattern.span });
 			}
 
 			PatternKind::Error => {}
@@ -395,7 +395,8 @@ impl Checker<'_> {
 
 		// Infer enum type from arms if scrutinee is gradually typed (`Unknown`).
 		let effective_ty = if scrutinee_ty == TypeId::UNKNOWN {
-			arms.iter()
+			arms
+				.iter()
 				.find_map(|arm| match &self.ast[arm.pattern].kind {
 					PatternKind::Enum { enum_name, .. } => self
 						.env

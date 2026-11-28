@@ -1,8 +1,8 @@
 use core::alloc::Layout;
 use rix_abi::{HeapHeader, HeapKind, Tagged};
 
-use crate::utils::gc;
 use crate::objects::heap::{expect_heap_obj, read_inline_slot, write_inline_slot};
+use crate::utils::gc;
 use crate::utils::panic::{abort_with_fmt, abort_with_msg};
 
 /// Heap layout for tagged enum variants:
@@ -70,7 +70,8 @@ pub extern "C" fn __rix_rt_enum_new(enum_id: i64, variant_idx: i64, slot_count: 
 
 	let raw = gc::alloc_traced(layout);
 	unsafe {
-		raw.cast::<HeapHeader>()
+		raw
+			.cast::<HeapHeader>()
 			.write(HeapHeader::new(HeapKind::Enum, variant, aux));
 
 		let inst = &*raw.cast::<RixEnum>();

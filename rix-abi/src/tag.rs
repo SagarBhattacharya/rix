@@ -17,10 +17,7 @@ impl Tagged {
 	/// Encodes a signed 63-bit integer into a [`Tagged`] word, asserting no overflow in debug builds.
 	#[inline]
 	pub const fn tag_int(n: i64) -> Self {
-		debug_assert!(
-			(n << 1) >> 1 == n,
-			"integer overflowed 63-bit tagged range"
-		);
+		debug_assert!((n << 1) >> 1 == n, "integer overflowed 63-bit tagged range");
 		Self((n << Self::INT_SHIFT) | Self::INT_TAG)
 	}
 

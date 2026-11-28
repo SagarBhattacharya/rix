@@ -1,8 +1,8 @@
+use crate::errors::SemaError;
 use crate::frontend::ast::{AssignOp, Block, ExprId, ExprKind, StmtId, StmtKind};
 use crate::frontend::semantic::check::types::VarAccess;
 use crate::frontend::semantic::check::{Checker, LocalBinding};
 use crate::frontend::semantic::collect::types::{TypeId, TypeKind};
-use crate::errors::SemaError;
 
 impl Checker<'_> {
 	pub(super) fn check_block(&mut self, block: &Block) -> TypeId {
@@ -94,13 +94,17 @@ impl Checker<'_> {
 
 			StmtKind::Break => {
 				if self.loop_depth == 0 {
-					self.errors.push(SemaError::BreakOutsideLoop { span: stmt.span });
+					self
+						.errors
+						.push(SemaError::BreakOutsideLoop { span: stmt.span });
 				}
 			}
 
 			StmtKind::Continue => {
 				if self.loop_depth == 0 {
-					self.errors.push(SemaError::ContinueOutsideLoop { span: stmt.span });
+					self
+						.errors
+						.push(SemaError::ContinueOutsideLoop { span: stmt.span });
 				}
 			}
 
@@ -112,7 +116,7 @@ impl Checker<'_> {
 						span: self.ast[*cond].span,
 					});
 				}
-				
+
 				self.loop_depth += 1;
 				self.check_block(body);
 				self.loop_depth -= 1;

@@ -42,9 +42,7 @@ impl Parser<'_, '_> {
 			Token::For => self.parse_for_stmt(),
 			Token::Return => self.parse_return_stmt(),
 			Token::Break => self.parse_unit_stmt(StmtKind::Break, "expected `;` after `break`"),
-			Token::Continue => {
-				self.parse_unit_stmt(StmtKind::Continue, "expected `;` after `continue`")
-			}
+			Token::Continue => self.parse_unit_stmt(StmtKind::Continue, "expected `;` after `continue`"),
 			_ => unreachable!("parse_stmt called on non-keyword token"),
 		}
 	}
@@ -142,7 +140,9 @@ impl Parser<'_, '_> {
 	fn parse_assign_stmt(&mut self, target: ExprId, op: AssignOp) -> StmtId {
 		let target_span = self.ast[target].span;
 		if !self.is_valid_assign_target(target) {
-			self.diag.emit(ParseError::InvalidAssignTarget { span: target_span });
+			self
+				.diag
+				.emit(ParseError::InvalidAssignTarget { span: target_span });
 		}
 
 		let Ok(value) = self.parse_expr() else {

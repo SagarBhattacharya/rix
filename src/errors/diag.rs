@@ -101,7 +101,8 @@ impl DiagBag {
 
 	#[inline]
 	pub fn error_count(&self) -> usize {
-		self.items
+		self
+			.items
 			.iter()
 			.filter(|d| d.severity == Severity::Error)
 			.count()

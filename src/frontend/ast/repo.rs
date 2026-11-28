@@ -1,11 +1,8 @@
-use std::ops::Index;
 use lasso::{Rodeo, Spur};
+use std::ops::Index;
 use typed_index_collections::TiVec;
 
-use crate::frontend::ast::{
-	Expr, ExprKind, Item, ItemKind,
-	Pattern, PatternKind, Stmt, StmtKind,
-};
+use crate::frontend::ast::{Expr, ExprKind, Item, ItemKind, Pattern, PatternKind, Stmt, StmtKind};
 
 /// 4-byte `Copy` handle for an interned identifier, type name, or field/method name.
 pub type Symbol = Spur;
@@ -46,10 +43,7 @@ macro_rules! define_node_id {
 		impl From<usize> for $name {
 			#[inline]
 			fn from(idx: usize) -> Self {
-				Self(
-					u32::try_from(idx)
-						.expect(concat!(stringify!($name), " arena overflow"))
-				)
+				Self(u32::try_from(idx).expect(concat!(stringify!($name), " arena overflow")))
 			}
 		}
 

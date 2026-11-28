@@ -10,7 +10,9 @@ impl Parser<'_, '_> {
 		let lit_span = self.bump().span;
 		let raw = self.slice(lit_span);
 		if raw.len() < 2 || !raw.ends_with('"') {
-			self.diag.emit(ParseError::UnclosedInterpolation { span: lit_span });
+			self
+				.diag
+				.emit(ParseError::UnclosedInterpolation { span: lit_span });
 			return Err(());
 		}
 
@@ -56,7 +58,13 @@ impl Parser<'_, '_> {
 		}
 
 		if !text_buf.is_empty() || parts.is_empty() {
-			self.flush_text_part(&mut parts, &mut text_buf, base, chunk_start, bytes.len() as u32);
+			self.flush_text_part(
+				&mut parts,
+				&mut text_buf,
+				base,
+				chunk_start,
+				bytes.len() as u32,
+			);
 		}
 
 		Ok(self.join_concat_parts(parts, lit_span))
@@ -78,18 +86,16 @@ impl Parser<'_, '_> {
 		};
 
 		let expr_src = &inner[expr_start..close_idx];
-		let mut sub_parser = Parser::with_offset(
-			expr_src,
-			base + expr_start as u32,
-			self.ast,
-			self.diag,
-		);
+		let mut sub_parser =
+			Parser::with_offset(expr_src, base + expr_start as u32, self.ast, self.diag);
 
 		let expr = sub_parser.parse_expr()?;
 		if !sub_parser.at(crate::frontend::lexer::Token::Eof) {
-			sub_parser.diag.emit(ParseError::TrailingInterpolationTokens {
-				span: sub_parser.span(),
-			});
+			sub_parser
+				.diag
+				.emit(ParseError::TrailingInterpolationTokens {
+					span: sub_parser.span(),
+				});
 			return Err(());
 		}
 

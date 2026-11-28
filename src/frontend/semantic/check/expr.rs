@@ -1,10 +1,10 @@
 use rustc_hash::FxHashSet;
 
+use crate::errors::SemaError;
 use crate::frontend::ast::{BinaryOp, ExprId, ExprKind, FieldInit, Span, Symbol, UnaryOp};
 use crate::frontend::semantic::check::types::VarAccess;
 use crate::frontend::semantic::check::{Checker, LocalBinding};
 use crate::frontend::semantic::collect::types::{TypeId, TypeKind};
-use crate::errors::SemaError;
 
 impl Checker<'_> {
 	pub(super) fn check_expr(&mut self, expr_id: ExprId) -> TypeId {
@@ -147,7 +147,9 @@ impl Checker<'_> {
 
 			ExprKind::Try(inner) => {
 				self.check_expr(*inner);
-				self.errors.push(SemaError::UnsupportedTryOperator { span: expr.span });
+				self
+					.errors
+					.push(SemaError::UnsupportedTryOperator { span: expr.span });
 				TypeId::UNKNOWN
 			}
 
@@ -210,7 +212,10 @@ impl Checker<'_> {
 				Some(_) => TypeId::UNKNOWN,
 			});
 		}
-		self.env.types.intern_list(elem_ty.unwrap_or(TypeId::UNKNOWN))
+		self
+			.env
+			.types
+			.intern_list(elem_ty.unwrap_or(TypeId::UNKNOWN))
 	}
 
 	pub(super) fn check_index(&mut self, span: Span, object: ExprId, index: ExprId) -> TypeId {

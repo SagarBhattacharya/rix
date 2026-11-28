@@ -38,7 +38,10 @@ fn analyze_sema_errors(src: &str) -> Vec<SemaError> {
 	let (_, check_errors) = semantic::check::check_program(&parsed.ast, &parsed.program, env);
 	errors.extend(check_errors);
 
-	assert!(!errors.is_empty(), "expected semantic errors, but none were emitted");
+	assert!(
+		!errors.is_empty(),
+		"expected semantic errors, but none were emitted"
+	);
 	assert_eq!(errors.len(), facade_diag.error_count());
 	errors
 }
@@ -74,7 +77,10 @@ fn validates_entry_point_and_duplicate_declarations() {
 			first_defined,
 		} => {
 			assert_eq!(name, "Point");
-			assert_eq!(span_slice(dup_src, *first_defined), "struct Point { x: Int }");
+			assert_eq!(
+				span_slice(dup_src, *first_defined),
+				"struct Point { x: Int }"
+			);
 			assert_eq!(span_slice(dup_src, *span), "struct Point { y: Int }");
 			assert_ne!(span, first_defined);
 		}
@@ -164,12 +170,15 @@ fn inherent_methods_shadow_interfaces_while_ambiguous_interfaces_error() {
 	let tail_expr: ExprId = main_fn.body.tail_expr.expect("expected tail call");
 	match checked.callee_of(tail_expr) {
 		Some(Callee::StaticMethod {
-					 target_type,
-					 interface_name,
-					 method,
-				 }) => {
+			target_type,
+			interface_name,
+			method,
+		}) => {
 			assert_eq!(parsed.ast.resolve(*target_type), "Box2D");
-			assert!(interface_name.is_none(), "expected inherent method to shadow interface");
+			assert!(
+				interface_name.is_none(),
+				"expected inherent method to shadow interface"
+			);
 			assert_eq!(parsed.ast.resolve(*method), "size");
 		}
 		other => panic!("expected Callee::StaticMethod, got {other:?}"),
@@ -315,7 +324,10 @@ fn detects_non_exhaustive_matches_and_tracks_exhaustiveness() {
 		panic!("expected `main`");
 	};
 	let match_expr = main_fn.body.tail_expr.expect("expected match tail expr");
-	assert!(matches!(parsed.ast[match_expr].kind, ExprKind::Match { .. }));
+	assert!(matches!(
+		parsed.ast[match_expr].kind,
+		ExprKind::Match { .. }
+	));
 	assert!(checked.is_match_exhaustive(match_expr));
 }
 

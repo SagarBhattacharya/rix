@@ -11,9 +11,7 @@ const STDERR_FD: i32 = 2;
 
 pub fn write_bytes(fd: i32, mut bytes: &[u8]) {
 	while !bytes.is_empty() {
-		let written = unsafe {
-			write(fd, bytes.as_ptr().cast::<c_void>(), bytes.len())
-		};
+		let written = unsafe { write(fd, bytes.as_ptr().cast::<c_void>(), bytes.len()) };
 
 		if written <= 0 {
 			break;

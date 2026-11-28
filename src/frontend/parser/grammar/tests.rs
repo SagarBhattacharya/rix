@@ -164,3 +164,31 @@ fn parses_inherent_impl_and_associated_function_calls() {
 	assert_eq!(ast.resolve(imp.target_type), "Rect");
 	assert_eq!(imp.methods.len(), 2);
 }
+
+#[test]
+fn parses_optional_types_and_throws_signatures() {
+	let (ast, prog) = parse_program_ok(
+		r"
+			fn find_user(id: Int) -> User? throws DbErr { Option::None }
+			fn ping() throws DbErr {}
+		",
+	);
+	let ItemKind::Fn(f1) = &ast[prog.items[0]].kind else {
+		panic!("expected fn");
+	};
+	assert!(matches!(
+		f1.ret_type.as_ref().map(|t| &t.kind),
+		Some(crate::frontend::ast::TypeAnnKind::Optional(_))
+	));
+	assert!(f1.throws_type.is_some());
+
+	let ItemKind::Fn(f2) = &ast[prog.items[1]].kind else {
+		panic!("expected fn");
+	};
+	assert!(f2.ret_type.is_none());
+	assert!(f2.throws_type.is_some());
+
+	// `throws` must not be accepted in non-signature type annotations.
+	let (_, _, errs) = parse_program_err("fn bad() { final x: Int throws Str = 1; }");
+	assert!(!errs.is_empty());
+}

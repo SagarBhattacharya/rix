@@ -258,7 +258,10 @@ mod tests {
 	fn itable_and_duck_lookup_resolve_matching_method() {
 		crate::utils::gc::init();
 		let obj = crate::objects::structs::__rix_rt_struct_new(0, 0);
-		assert_eq!(__rix_rt_itable_lookup(obj, 7, 0), dummy_area as *const () as usize);
+		assert_eq!(
+			__rix_rt_itable_lookup(obj, 7, 0),
+			dummy_area as *const () as usize
+		);
 		assert_eq!(
 			__rix_rt_duck_lookup(obj, b"area".as_ptr(), 4),
 			dummy_area as *const () as usize

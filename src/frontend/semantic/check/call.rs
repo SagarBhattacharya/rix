@@ -1,11 +1,11 @@
 use rix_abi::{BuiltinFn, IntrinsicMethod};
 
+use crate::errors::SemaError;
 use crate::frontend::ast::{EnumInitPayload, ExprId, ExprKind, Span, Symbol};
 use crate::frontend::semantic::check::Checker;
 use crate::frontend::semantic::check::types::Callee;
 use crate::frontend::semantic::collect::syms::ImplInfo;
 use crate::frontend::semantic::collect::types::{TypeId, TypeKind};
-use crate::errors::SemaError;
 
 impl Checker<'_> {
 	pub(super) fn check_call(
@@ -21,7 +21,9 @@ impl Checker<'_> {
 			for &arg in args {
 				self.check_expr(arg);
 			}
-			self.errors.push(SemaError::IndirectCallUnsupported { span: callee.span });
+			self
+				.errors
+				.push(SemaError::IndirectCallUnsupported { span: callee.span });
 			return TypeId::UNKNOWN;
 		};
 
@@ -239,7 +241,14 @@ impl Checker<'_> {
 			return TypeId::UNKNOWN;
 		};
 
-		self.verify_call_args(call_span, method_name, &m_info.params, m_info.span, args, arg_types);
+		self.verify_call_args(
+			call_span,
+			method_name,
+			&m_info.params,
+			m_info.span,
+			args,
+			arg_types,
+		);
 		self.call_targets[call_id] = Some(Callee::InterfaceMethod {
 			interface_id: iface_id,
 			slot_idx: m_info.slot_idx,
@@ -268,7 +277,14 @@ impl Checker<'_> {
 				.find(|imp| imp.target_ty == recv_ty && imp.interface_name.is_none())
 				.map(|imp| imp.target_type)
 				.expect("inherent method must have an owning impl block");
-			self.verify_call_args(call_span, method_name, &sig.params, sig.span, args, arg_types);
+			self.verify_call_args(
+				call_span,
+				method_name,
+				&sig.params,
+				sig.span,
+				args,
+				arg_types,
+			);
 			self.call_targets[call_id] = Some(Callee::StaticMethod {
 				target_type,
 				interface_name: None,
@@ -300,7 +316,14 @@ impl Checker<'_> {
 			}
 			[imp] => {
 				let sig = &imp.methods[&method];
-				self.verify_call_args(call_span, method_name, &sig.params, sig.span, args, arg_types);
+				self.verify_call_args(
+					call_span,
+					method_name,
+					&sig.params,
+					sig.span,
+					args,
+					arg_types,
+				);
 				self.call_targets[call_id] = Some(Callee::StaticMethod {
 					target_type: imp.target_type,
 					interface_name: imp.interface_name,

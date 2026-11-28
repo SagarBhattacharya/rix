@@ -41,7 +41,8 @@ pub fn alloc_str_concat(a: &str, b: &str) -> Tagged {
 
 	let raw = gc::alloc_atomic(layout);
 	unsafe {
-		raw.cast::<HeapHeader>()
+		raw
+			.cast::<HeapHeader>()
 			.write(HeapHeader::new(HeapKind::Str, 0, byte_len));
 
 		let dst = raw.add(size_of::<HeapHeader>());

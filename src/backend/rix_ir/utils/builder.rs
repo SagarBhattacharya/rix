@@ -1,6 +1,4 @@
-use crate::backend::rix_ir::{
-	BlockId, RixBasicBlock, RixInstr, RixPhi, RixTerm
-};
+use crate::backend::rix_ir::{BlockId, RixBasicBlock, RixInstr, RixPhi, RixTerm};
 
 pub struct RixBlockBuilder {
 	id: BlockId,
@@ -10,10 +8,7 @@ pub struct RixBlockBuilder {
 }
 
 impl RixBlockBuilder {
-	pub fn new(
-		id: BlockId,
-		label: impl Into<String>
-	) -> Self {
+	pub fn new(id: BlockId, label: impl Into<String>) -> Self {
 		Self {
 			id,
 			label: label.into(),

@@ -120,7 +120,8 @@ fn run_file(source_path: &Path, emit_ir: bool, emit_ssa: bool) -> Result<u8, Com
 fn ensure_runtime_lib() -> Result<PathBuf, CompileError> {
 	let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
 	let mut cmd = Command::new("cargo");
-	cmd.args(["build", "-p", "rix-rt"])
+	cmd
+		.args(["build", "-p", "rix-rt"])
 		.current_dir(manifest_dir);
 
 	#[cfg(not(debug_assertions))]
@@ -128,8 +129,17 @@ fn ensure_runtime_lib() -> Result<PathBuf, CompileError> {
 
 	run_cmd(&mut cmd, "build rix-rt")?;
 
-	let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
-	Ok(manifest_dir.join("target").join(profile).join("librix_rt.a"))
+	let profile = if cfg!(debug_assertions) {
+		"debug"
+	} else {
+		"release"
+	};
+	Ok(
+		manifest_dir
+			.join("target")
+			.join(profile)
+			.join("librix_rt.a"),
+	)
 }
 
 fn compile_source(

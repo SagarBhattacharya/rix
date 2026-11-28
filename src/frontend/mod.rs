@@ -2,9 +2,9 @@ use crate::errors::DiagBag;
 use crate::frontend::ast::{AstRepo, Program};
 use crate::frontend::parser::engine::Parser;
 
+pub mod ast;
 pub mod lexer;
 pub mod parser;
-pub mod ast;
 pub mod semantic;
 
 /// Output of the parsing stage: interned AST arena plus top-level item list.

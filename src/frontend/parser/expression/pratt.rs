@@ -9,7 +9,9 @@ pub(crate) struct ExprCtx {
 
 impl ExprCtx {
 	pub const NORMAL: Self = Self { allow_struct: true };
-	pub const NO_STRUCT: Self = Self { allow_struct: false };
+	pub const NO_STRUCT: Self = Self {
+		allow_struct: false,
+	};
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -111,10 +113,7 @@ impl Parser<'_, '_> {
 			self.bump();
 			let rhs = self.parse_bp(prec.right_bp(), ctx)?;
 			let span = self.ast[lhs].span.merge(self.ast[rhs].span);
-			lhs = self.alloc_expr(
-				ExprKind::Binary { lhs, op, rhs },
-				span,
-			);
+			lhs = self.alloc_expr(ExprKind::Binary { lhs, op, rhs }, span);
 		}
 
 		Ok(lhs)

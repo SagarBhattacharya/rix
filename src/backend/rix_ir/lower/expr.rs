@@ -3,9 +3,11 @@ use rix_abi::{InternalFn, IntrinsicMethod, Mangler, Tagged};
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::utils::Binding;
 use crate::backend::rix_ir::{IrBinOp, IrUnaryOp, RixInstr, ValueId};
-use crate::frontend::ast::{AssignOp, BinaryOp, EnumInitPayload, ExprId, ExprKind, Symbol, UnaryOp};
-use crate::frontend::semantic::collect::types::TypeId;
+use crate::frontend::ast::{
+	AssignOp, BinaryOp, EnumInitPayload, ExprId, ExprKind, Symbol, UnaryOp,
+};
 use crate::frontend::semantic::check::types::Callee;
+use crate::frontend::semantic::collect::types::TypeId;
 
 impl RixProcedureBuilder<'_> {
 	pub(super) fn lower_expr(&mut self, expr_id: ExprId) -> ValueId {
@@ -20,9 +22,7 @@ impl RixProcedureBuilder<'_> {
 				dst
 			}
 
-			ExprKind::Ident(name) => match self.scopes.resolve(*name)
-				.expect("ident validated by sema")
-			{
+			ExprKind::Ident(name) => match self.scopes.resolve(*name).expect("ident validated by sema") {
 				Binding::Immutable(val) => val,
 				Binding::Mutable(slot) => {
 					let dst = self.ids.next_value();
@@ -91,7 +91,11 @@ impl RixProcedureBuilder<'_> {
 				let lowered_args: Vec<ValueId> = args.iter().map(|&arg| self.lower_expr(arg)).collect();
 				let dst = self.ids.next_value();
 
-				match self.resolved.callee_of(expr_id).expect("call validated by sema") {
+				match self
+					.resolved
+					.callee_of(expr_id)
+					.expect("call validated by sema")
+				{
 					Callee::Builtin(func) => {
 						self.emit(RixInstr::RuntimeCall {
 							dst,
@@ -119,7 +123,11 @@ impl RixProcedureBuilder<'_> {
 			}
 
 			ExprKind::PathCall { args, .. } => {
-				match self.resolved.callee_of(expr_id).expect("path call validated by sema") {
+				match self
+					.resolved
+					.callee_of(expr_id)
+					.expect("path call validated by sema")
+				{
 					Callee::EnumVariantTuple { enum_name, variant } => {
 						let payload = EnumInitPayload::Tuple(args.clone());
 						self.lower_enum_init(*enum_name, *variant, &payload)
@@ -128,13 +136,12 @@ impl RixProcedureBuilder<'_> {
 						target_type,
 						method,
 					} => {
-						let lowered_args: Vec<ValueId> =
-							args.iter().map(|&arg| self.lower_expr(arg)).collect();
+						let lowered_args: Vec<ValueId> = args.iter().map(|&arg| self.lower_expr(arg)).collect();
 						let mangled = Mangler::inherent_method_id(
 							self.ast.resolve(*target_type),
 							self.ast.resolve(*method),
 						)
-							.to_string();
+						.to_string();
 						let dst = self.ids.next_value();
 						self.emit(RixInstr::Call {
 							dst,
@@ -156,7 +163,11 @@ impl RixProcedureBuilder<'_> {
 				}
 
 				let dst = self.ids.next_value();
-				match self.resolved.callee_of(expr_id).expect("method validated by sema") {
+				match self
+					.resolved
+					.callee_of(expr_id)
+					.expect("method validated by sema")
+				{
 					Callee::Method(method) => {
 						self.emit(RixInstr::RuntimeCall {
 							dst,
@@ -224,9 +235,7 @@ impl RixProcedureBuilder<'_> {
 							args: call_args,
 						});
 					}
-					Callee::Builtin(_) | 
-					Callee::AssocFn { .. } | 
-					Callee::EnumVariantTuple { .. } => {
+					Callee::Builtin(_) | Callee::AssocFn { .. } | Callee::EnumVariantTuple { .. } => {
 						unreachable!("non-method callee cannot appear in MethodCall")
 					}
 				}
@@ -339,7 +348,9 @@ impl RixProcedureBuilder<'_> {
 		let target = &self.ast[target_id];
 		match &target.kind {
 			ExprKind::Ident(name) => {
-				let Binding::Mutable(slot) = self.scopes.resolve(*name)
+				let Binding::Mutable(slot) = self
+					.scopes
+					.resolve(*name)
 					.expect("lvalue validated by sema")
 				else {
 					unreachable!("immutability validated by sema");

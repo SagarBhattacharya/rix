@@ -1,5 +1,5 @@
-use core::mem::size_of;
 use crate::Tagged;
+use core::mem::size_of;
 
 /// Discriminant stored in the top 8 bits of a [`HeapHeader`] identifying the heap layout.
 #[repr(u8)]
@@ -35,11 +35,7 @@ impl HeapHeader {
 	/// Packs a [`HeapKind`], 24-bit `variant` ID, and 32-bit `aux` metadata into a header word.
 	pub const fn new(kind: HeapKind, variant: u32, aux: u32) -> Self {
 		debug_assert!(variant <= 0x00FF_FFFF);
-		Self((
-			(kind as u64) << 56 |
-				((variant as u64) & 0x00FF_FFFF) << 32 |
-				aux as u64
-		) as i64)
+		Self(((kind as u64) << 56 | ((variant as u64) & 0x00FF_FFFF) << 32 | aux as u64) as i64)
 	}
 
 	/// Returns the decoded [`HeapKind`], or `None` if the tag byte is unrecognized.

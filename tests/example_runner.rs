@@ -133,7 +133,8 @@ fn compile_example(work_dir: &Path, runtime_lib: &Path, slug: &str, src: &str) -
 
 /// Extracts `// expect: <line>` assertions from a `.rix` source file, if present.
 fn parse_expected_stdout(src: &str) -> Vec<&str> {
-	src.lines()
+	src
+		.lines()
 		.filter_map(|line| line.trim().strip_prefix("// expect:"))
 		.map(|expected| expected.strip_prefix(' ').unwrap_or(expected))
 		.collect()

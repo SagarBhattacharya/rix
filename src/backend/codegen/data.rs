@@ -60,7 +60,10 @@ pub(super) fn emit_struct_tables(qbe_mod: &mut Module, structs: &[StructLayout])
 		Linkage::public(),
 		Mangler::STRUCT_TABLE,
 		Some(8),
-		vec![(Type::Long, DataItem::Symbol(Mangler::STRUCT_DESCS.into(), None))],
+		vec![(
+			Type::Long,
+			DataItem::Symbol(Mangler::STRUCT_DESCS.into(), None),
+		)],
 	));
 	qbe_mod.add_data(DataDef::new(
 		Linkage::public(),
@@ -91,8 +94,7 @@ pub(super) fn emit_itable_tables(qbe_mod: &mut Module, itables: &[ItableLayout])
 
 	for (itable_idx, it) in itables.iter().enumerate() {
 		let methods_sym = Mangler::itable_methods(&it.target_type, &it.interface_name).to_string();
-		let names_sym =
-			Mangler::itable_method_names(&it.target_type, &it.interface_name).to_string();
+		let names_sym = Mangler::itable_method_names(&it.target_type, &it.interface_name).to_string();
 
 		let mut method_items = Vec::with_capacity(it.methods.len());
 		let mut name_items = Vec::with_capacity(it.method_names.len() * 2);
@@ -145,7 +147,10 @@ pub(super) fn emit_itable_tables(qbe_mod: &mut Module, itables: &[ItableLayout])
 		Linkage::public(),
 		Mangler::ITABLE_TABLE,
 		Some(8),
-		vec![(Type::Long, DataItem::Symbol(Mangler::ITABLE_DESCS.into(), None))],
+		vec![(
+			Type::Long,
+			DataItem::Symbol(Mangler::ITABLE_DESCS.into(), None),
+		)],
 	));
 	qbe_mod.add_data(DataDef::new(
 		Linkage::public(),

@@ -1,9 +1,9 @@
+pub mod display;
 pub mod lower;
 pub mod utils;
-pub mod display;
 
-use rix_abi::{RuntimeSymbol, Tagged};
 use crate::FxIndexSet;
+use rix_abi::{RuntimeSymbol, Tagged};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ValueId(pub u32);
@@ -66,10 +66,22 @@ pub struct RixBasicBlock {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RixInstr {
-	Const { dst: ValueId, lit: Tagged },
-	StrConst { dst: ValueId, str_idx: usize },
-	SlotLoad { dst: ValueId, slot: SlotId },
-	SlotStore { slot: SlotId, val: ValueId },
+	Const {
+		dst: ValueId,
+		lit: Tagged,
+	},
+	StrConst {
+		dst: ValueId,
+		str_idx: usize,
+	},
+	SlotLoad {
+		dst: ValueId,
+		slot: SlotId,
+	},
+	SlotStore {
+		slot: SlotId,
+		val: ValueId,
+	},
 	Unary {
 		dst: ValueId,
 		op: IrUnaryOp,
@@ -137,8 +149,8 @@ pub enum RixInstr {
 	DuckLookup {
 		dst: ValueId,
 		receiver: ValueId,
-		method_str_idx: usize
-	}
+		method_str_idx: usize,
+	},
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,8 +178,15 @@ pub enum IrUnaryOp {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IrBinOp {
-	Add, Sub, Mul,
-	Div, Mod, Eq,
-	Neq, Lt, Lte,
-	Gt, Gte,
+	Add,
+	Sub,
+	Mul,
+	Div,
+	Mod,
+	Eq,
+	Neq,
+	Lt,
+	Lte,
+	Gt,
+	Gte,
 }

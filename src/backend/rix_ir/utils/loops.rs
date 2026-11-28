@@ -15,10 +15,13 @@ impl LoopStack {
 	pub fn new() -> Self {
 		Self { stack: Vec::new() }
 	}
-	
+
 	#[inline]
 	pub fn push(&mut self, continue_bb: BlockId, break_bb: BlockId) {
-		self.stack.push(LoopTargets { continue_bb, break_bb });
+		self.stack.push(LoopTargets {
+			continue_bb,
+			break_bb,
+		});
 	}
 
 	#[inline]

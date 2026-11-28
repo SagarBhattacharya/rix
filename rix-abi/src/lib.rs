@@ -1,19 +1,19 @@
 #![no_std]
 
-mod tag;
 mod heap;
-mod rtfn;
 mod mangle;
+mod rtfn;
+mod tag;
 
-pub use tag::*;
 pub use heap::*;
-pub use rtfn::*;
 pub use mangle::*;
+pub use rtfn::*;
+pub use tag::*;
 
 #[cfg(test)]
 mod tests {
-	use super::tag::*;
 	use super::heap::*;
+	use super::tag::*;
 	use core::mem::{align_of, size_of};
 
 	#[repr(align(8))]

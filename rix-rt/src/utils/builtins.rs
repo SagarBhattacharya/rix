@@ -1,8 +1,8 @@
 use rix_abi::{HeapHeader, HeapKind, Tagged};
 
 use crate::objects::lists::RixList;
-use crate::utils::panic::{abort_with_fmt, abort_with_msg, writeln_stdout, writeln_stdout_fmt};
 use crate::objects::strings::RixStr;
+use crate::utils::panic::{abort_with_fmt, abort_with_msg, writeln_stdout, writeln_stdout_fmt};
 
 /// Prints a human-readable representation of `val` followed by a newline and returns `unit`.
 #[unsafe(no_mangle)]
@@ -26,7 +26,11 @@ pub extern "C" fn rix_bi_print(val: Tagged) -> Tagged {
 				writeln_stdout_fmt(format_args!("<List len={}>", list.len));
 			}
 			Some(kind) => writeln_stdout_fmt(format_args!("<{kind:?} 0x{:x}>", val.0)),
-			None => writeln_stdout_fmt(format_args!("<heap kind={} 0x{:x}>", header.kind_raw(), val.0)),
+			None => writeln_stdout_fmt(format_args!(
+				"<heap kind={} 0x{:x}>",
+				header.kind_raw(),
+				val.0
+			)),
 		}
 	} else {
 		writeln_stdout_fmt(format_args!("<unknown 0x{:x}>", val.0));

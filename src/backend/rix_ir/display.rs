@@ -3,9 +3,8 @@ use std::fmt::{self, Display, Formatter};
 use rix_abi::Tagged;
 
 use super::{
-	BlockId, IrBinOp, IrUnaryOp, RixBasicBlock,
-	RixInstr, RixModule, RixPhi, RixProcedure,
-	RixTerm, SlotId, ValueId,
+	BlockId, IrBinOp, IrUnaryOp, RixBasicBlock, RixInstr, RixModule, RixPhi, RixProcedure, RixTerm,
+	SlotId, ValueId,
 };
 
 impl Display for ValueId {
@@ -86,27 +85,51 @@ impl Display for RixInstr {
 				fmt_args(f, args)?;
 				f.write_str(")")
 			}
-			Self::StructNew { dst, type_id, field_count, } =>
-				write!(f, "{dst} = struct_new #{type_id} ({field_count} fields)"),
-			Self::FieldGet { dst, obj, field_str_idx, } =>
-				write!(f, "{dst} = field_get {obj}, @str.{field_str_idx}"),
-			Self::FieldSet { dst, obj, field_str_idx, val, } =>
-				write!(f, "{dst} = field_set {obj}, @str.{field_str_idx}, {val}"),
-			Self::EnumNew { dst, enum_id, variant_idx, slot_count, } => 
-				write!(f, "{dst} = enum_new #{enum_id}::{variant_idx} ({slot_count} slots)"),
-			Self::EnumSlotSet { dst, val, slot_idx, item, } => 
-				write!(f, "{dst} = enum_slot_set {val}[{slot_idx}], {item}"),
-			Self::EnumSlotGet { dst, val, slot_idx, } => 
-				write!(f, "{dst} = enum_slot_get {val}[{slot_idx}]"),
-			Self::EnumTag { dst, val, enum_id, } => 
-				write!(f, "{dst} = enum_tag {val} as #{enum_id}"),
+			Self::StructNew {
+				dst,
+				type_id,
+				field_count,
+			} => write!(f, "{dst} = struct_new #{type_id} ({field_count} fields)"),
+			Self::FieldGet {
+				dst,
+				obj,
+				field_str_idx,
+			} => write!(f, "{dst} = field_get {obj}, @str.{field_str_idx}"),
+			Self::FieldSet {
+				dst,
+				obj,
+				field_str_idx,
+				val,
+			} => write!(f, "{dst} = field_set {obj}, @str.{field_str_idx}, {val}"),
+			Self::EnumNew {
+				dst,
+				enum_id,
+				variant_idx,
+				slot_count,
+			} => write!(
+				f,
+				"{dst} = enum_new #{enum_id}::{variant_idx} ({slot_count} slots)"
+			),
+			Self::EnumSlotSet {
+				dst,
+				val,
+				slot_idx,
+				item,
+			} => write!(f, "{dst} = enum_slot_set {val}[{slot_idx}], {item}"),
+			Self::EnumSlotGet { dst, val, slot_idx } => {
+				write!(f, "{dst} = enum_slot_get {val}[{slot_idx}]")
+			}
+			Self::EnumTag { dst, val, enum_id } => write!(f, "{dst} = enum_tag {val} as #{enum_id}"),
 			Self::CallIndirect { dst, fn_ptr, args } => {
 				write!(f, "{dst} = call_indirect {fn_ptr}(")?;
 				fmt_args(f, args)?;
 				f.write_str(")")
 			}
-			Self::DuckLookup { dst, receiver, method_str_idx } => 
-				write!(f, "{dst} = duck_lookup {receiver}, @str.{method_str_idx}"),
+			Self::DuckLookup {
+				dst,
+				receiver,
+				method_str_idx,
+			} => write!(f, "{dst} = duck_lookup {receiver}, @str.{method_str_idx}"),
 		}
 	}
 }
@@ -153,7 +176,12 @@ impl Display for RixProcedure {
 impl Display for RixModule {
 	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
 		for (idx, st) in self.structs.iter().enumerate() {
-			writeln!(f, "struct #{idx} @{} {{ {} }}", st.name, st.fields.join(", "))?;
+			writeln!(
+				f,
+				"struct #{idx} @{} {{ {} }}",
+				st.name,
+				st.fields.join(", ")
+			)?;
 		}
 
 		if !self.structs.is_empty() {

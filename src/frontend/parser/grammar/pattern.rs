@@ -43,9 +43,9 @@ impl Parser<'_, '_> {
 				Ok(self.alloc_pattern(PatternKind::Float(-v), start.merge(tok.span)))
 			}
 			_ => {
-				self.diag.emit(ParseError::InvalidNegativePattern {
-					span: self.span(),
-				});
+				self
+					.diag
+					.emit(ParseError::InvalidNegativePattern { span: self.span() });
 				Err(())
 			}
 		}
@@ -55,10 +55,9 @@ impl Parser<'_, '_> {
 		let start = self.span().start;
 		match self.parse_ident_head(true, Self::parse_pattern, Self::parse_field_pattern)? {
 			IdentHead::Plain { name, span } => Ok(self.alloc_pattern(PatternKind::Ident(name), span)),
-			IdentHead::Struct { name, fields, end } => Ok(self.alloc_pattern(
-				PatternKind::Struct { name, fields },
-				Span::new(start, end),
-			)),
+			IdentHead::Struct { name, fields, end } => {
+				Ok(self.alloc_pattern(PatternKind::Struct { name, fields }, Span::new(start, end)))
+			}
 			IdentHead::EnumUnit {
 				enum_name,
 				variant,

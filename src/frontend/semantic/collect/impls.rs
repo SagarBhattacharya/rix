@@ -1,7 +1,7 @@
 use rustc_hash::FxHashMap;
 
-use crate::frontend::ast::{FnDecl, ImplBlock, Span, Symbol};
 use crate::errors::SemaError;
+use crate::frontend::ast::{FnDecl, ImplBlock, Span, Symbol};
 use crate::frontend::semantic::collect::syms::{FnSigInfo, ImplInfo, InterfaceInfo};
 use crate::frontend::semantic::collect::types::TypeId;
 use crate::frontend::semantic::collect::{Collector, DeclaredType};
@@ -75,11 +75,13 @@ impl Collector<'_> {
 			};
 
 			if has_self {
-				self.env
+				self
+					.env
 					.inherent_methods
 					.insert((target_ty, method.name), sig.clone());
 			} else {
-				self.env
+				self
+					.env
 					.assoc_fns
 					.insert((target_ty, method.name), sig.clone());
 			}
@@ -172,7 +174,8 @@ impl Collector<'_> {
 		}
 
 		if all_valid {
-			self.env
+			self
+				.env
 				.implemented_interfaces
 				.insert((target_ty, iface_info.interface_id));
 		}

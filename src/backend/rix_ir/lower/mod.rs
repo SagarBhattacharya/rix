@@ -3,17 +3,17 @@ use rix_abi::{HeapKind, Mangler};
 use crate::FxIndexSet;
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::{ItableLayout, RixModule, RixProcedure, RixTerm};
-use crate::frontend::ast::{AstRepo, FnDecl, ItemKind, Param, Symbol};
 use crate::frontend::ParsedUnit;
+use crate::frontend::ast::{AstRepo, FnDecl, ItemKind, Param, Symbol};
 use crate::frontend::semantic::check::types::CheckedModule;
 use crate::frontend::semantic::collect::syms::ImplInfo;
 use crate::frontend::semantic::collect::types::TypeKind;
 
-mod proc;
-mod expr;
-mod stmt;
 mod ctrl;
+mod expr;
 mod patt;
+mod proc;
+mod stmt;
 
 #[derive(Debug, Clone)]
 pub struct RixModuleBuilder {
@@ -32,11 +32,7 @@ impl RixModuleBuilder {
 		}
 	}
 
-	pub fn lower(
-		mut self,
-		parsed_unit: &ParsedUnit,
-		resolved: &CheckedModule
-	) -> RixModule {
+	pub fn lower(mut self, parsed_unit: &ParsedUnit, resolved: &CheckedModule) -> RixModule {
 		self.module.structs = resolved.struct_layouts.clone();
 		self.module.itables = build_itables(&parsed_unit.ast, resolved);
 
@@ -60,12 +56,10 @@ impl RixModuleBuilder {
 					for method in &impl_decl.methods {
 						let method_str = parsed_unit.ast.resolve(method.name);
 						let mangled_name = match impl_decl.interface_name {
-							Some(iface_sym) => Mangler::impl_method_id(
-								target_str,
-								parsed_unit.ast.resolve(iface_sym),
-								method_str,
-							)
-								.to_string(),
+							Some(iface_sym) => {
+								Mangler::impl_method_id(target_str, parsed_unit.ast.resolve(iface_sym), method_str)
+									.to_string()
+							}
 							None => Mangler::inherent_method_id(target_str, method_str).to_string(),
 						};
 						let proc = self.lower_fn(&parsed_unit.ast, resolved, method, mangled_name, self_sym);
@@ -120,11 +114,7 @@ fn build_itables(ast: &AstRepo, resolved: &CheckedModule) -> Vec<ItableLayout> {
 		.collect()
 }
 
-fn lower_itable(
-	ast: &AstRepo,
-	resolved: &CheckedModule,
-	imp: &ImplInfo,
-) -> Option<ItableLayout> {
+fn lower_itable(ast: &AstRepo, resolved: &CheckedModule, imp: &ImplInfo) -> Option<ItableLayout> {
 	let (heap_kind, concrete_type_id) = match resolved.types.kind(imp.target_ty) {
 		TypeKind::Struct(id) => (HeapKind::Struct as u8, id),
 		TypeKind::Enum(id) => (HeapKind::Enum as u8, u32::from(id)),

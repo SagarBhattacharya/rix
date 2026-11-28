@@ -1,14 +1,14 @@
 mod decls;
 mod impls;
-pub mod types;
 pub mod syms;
+pub mod types;
 
 use rustc_hash::FxHashMap;
 
-use crate::frontend::ast::{AstRepo, ItemKind, Param, Program, Span, Symbol, TypeAnn};
-use syms::SymbolEnv;
-use crate::frontend::semantic::collect::types::{resolve_type_ann, NominalKind, TypeId};
 use crate::errors::SemaError;
+use crate::frontend::ast::{AstRepo, ItemKind, Param, Program, Span, Symbol, TypeAnn};
+use crate::frontend::semantic::collect::types::{NominalKind, TypeId, resolve_type_ann};
+use syms::SymbolEnv;
 
 #[derive(Clone, Copy)]
 pub(super) enum DeclaredType {
@@ -140,7 +140,9 @@ impl<'a> Collector<'a> {
 					if idx == 0 {
 						has_self = true;
 					} else {
-						self.errors.push(SemaError::SelfNotFirstParam { span: *span });
+						self
+							.errors
+							.push(SemaError::SelfNotFirstParam { span: *span });
 					}
 				}
 				Param::Named { type_ann, .. } => {

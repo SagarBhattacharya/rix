@@ -6,8 +6,7 @@ mod tests;
 
 use crate::errors::{DiagBag, ParseError};
 use crate::frontend::ast::{
-	AstRepo, ExprId, ExprKind, ItemId, ItemKind,
-	PatternId, PatternKind, Span, StmtId, StmtKind,
+	AstRepo, ExprId, ExprKind, ItemId, ItemKind, PatternId, PatternKind, Span, StmtId, StmtKind,
 	Symbol,
 };
 use crate::frontend::lexer::Token;
@@ -159,7 +158,11 @@ impl<'src, 'a> Parser<'src, 'a> {
 		}
 	}
 
-	pub(crate) fn expect(&mut self, expected: Token, message: &'static str) -> Result<SpannedToken, ()> {
+	pub(crate) fn expect(
+		&mut self,
+		expected: Token,
+		message: &'static str,
+	) -> Result<SpannedToken, ()> {
 		if self.at(expected) {
 			Ok(self.bump())
 		} else {
@@ -198,12 +201,7 @@ impl<'src, 'a> Parser<'src, 'a> {
 
 	/// Synchronizes after a parse error and guarantees at least one token is consumed
 	/// when stuck at `start_pos`.
-	pub(crate) fn recover_from(
-		&mut self,
-		start_pos: usize,
-		stop_set: TokenSet,
-		consume_semi: bool,
-	) {
+	pub(crate) fn recover_from(&mut self, start_pos: usize, stop_set: TokenSet, consume_semi: bool) {
 		self.advance_until(stop_set, consume_semi);
 		if self.pos == start_pos && !self.at(Token::Eof) {
 			self.bump();

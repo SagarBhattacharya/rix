@@ -11,9 +11,14 @@ pub struct Program {
 
 #[derive(Debug, Clone)]
 pub struct TypeAnn {
-	pub name: Symbol,
-	pub args: Vec<TypeAnn>,
+	pub kind: TypeAnnKind,
 	pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub enum TypeAnnKind {
+	Named { name: Symbol, args: Vec<TypeAnn> },
+	Optional(Box<TypeAnn>),
 }
 
 // --- Top-Level Items ---
@@ -39,13 +44,25 @@ pub struct FnDecl {
 	pub name: Symbol,
 	pub params: Vec<Param>,
 	pub ret_type: Option<TypeAnn>,
+	pub throws_type: Option<TypeAnn>,
 	pub body: Block,
 	pub span: Span,
 }
 
 #[derive(Debug, Clone)]
+pub struct FnSig {
+	pub name: Symbol,
+	pub params: Vec<Param>,
+	pub ret_type: Option<TypeAnn>,
+	pub throws_type: Option<TypeAnn>,
+	pub span: Span,
+}
+
+#[derive(Debug, Clone)]
 pub enum Param {
-	SelfParam { span: Span },
+	SelfParam {
+		span: Span,
+	},
 	Named {
 		name: Symbol,
 		type_ann: Option<TypeAnn>,
@@ -92,14 +109,6 @@ pub enum VariantKind {
 pub struct InterfaceDecl {
 	pub name: Symbol,
 	pub methods: Vec<FnSig>,
-	pub span: Span,
-}
-
-#[derive(Debug, Clone)]
-pub struct FnSig {
-	pub name: Symbol,
-	pub params: Vec<Param>,
-	pub ret_type: Option<TypeAnn>,
 	pub span: Span,
 }
 
@@ -224,7 +233,7 @@ pub enum ExprKind {
 		member: Symbol,
 		args: Vec<ExprId>,
 	},
-	
+
 	Block(Block),
 	If {
 		cond: ExprId,

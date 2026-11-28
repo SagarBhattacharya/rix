@@ -143,7 +143,9 @@ pub enum SemaError {
 		declared_at: Span,
 	},
 
-	#[error("method `{method}` return type `{actual}` does not match interface return type `{expected}`")]
+	#[error(
+		"method `{method}` return type `{actual}` does not match interface return type `{expected}`"
+	)]
 	InterfaceReturnTypeMismatch {
 		method: String,
 		actual: String,
@@ -483,40 +485,82 @@ impl From<SemaError> for Diagnostic {
 		match err {
 			SemaError::MissingEntryPoint => Diagnostic::error(msg, Span::default()),
 
-			SemaError::DuplicateType { span, first_defined, .. }
-			| SemaError::DuplicateFunction { span, first_defined, .. }
-			| SemaError::DuplicateStructField { span, first_defined, .. }
-			| SemaError::DuplicateEnumVariant { span, first_defined, .. }
-			| SemaError::DuplicateVariantField { span, first_defined, .. }
-			| SemaError::DuplicateInterfaceMethod { span, first_defined, .. }
-			| SemaError::DuplicateInherentItem { span, first_defined, .. }
-			| SemaError::DuplicateImplMethod { span, first_defined, .. }
-			| SemaError::DuplicateParam { span, first_defined, .. } => {
-				Diagnostic::error(msg, span).with_label(first_defined, "first defined here")
+			SemaError::DuplicateType {
+				span,
+				first_defined,
+				..
 			}
+			| SemaError::DuplicateFunction {
+				span,
+				first_defined,
+				..
+			}
+			| SemaError::DuplicateStructField {
+				span,
+				first_defined,
+				..
+			}
+			| SemaError::DuplicateEnumVariant {
+				span,
+				first_defined,
+				..
+			}
+			| SemaError::DuplicateVariantField {
+				span,
+				first_defined,
+				..
+			}
+			| SemaError::DuplicateInterfaceMethod {
+				span,
+				first_defined,
+				..
+			}
+			| SemaError::DuplicateInherentItem {
+				span,
+				first_defined,
+				..
+			}
+			| SemaError::DuplicateImplMethod {
+				span,
+				first_defined,
+				..
+			}
+			| SemaError::DuplicateParam {
+				span,
+				first_defined,
+				..
+			} => Diagnostic::error(msg, span).with_label(first_defined, "first defined here"),
 
-			SemaError::DuplicateLocal { span, first_defined, .. } => {
-				Diagnostic::error(msg, span).with_label(first_defined, "previously declared here")
-			}
+			SemaError::DuplicateLocal {
+				span,
+				first_defined,
+				..
+			} => Diagnostic::error(msg, span).with_label(first_defined, "previously declared here"),
 
-			SemaError::ConflictingInterfaceImpl { span, first_impl, .. } => {
-				Diagnostic::error(msg, span).with_label(first_impl, "first implemented here")
-			}
+			SemaError::ConflictingInterfaceImpl {
+				span, first_impl, ..
+			} => Diagnostic::error(msg, span).with_label(first_impl, "first implemented here"),
 
-			SemaError::InterfaceReceiverMismatch { span, declared_at, .. }
-			| SemaError::InterfaceParamCountMismatch { span, declared_at, .. }
-			| SemaError::InterfaceParamTypeMismatch { span, declared_at, .. }
-			| SemaError::InterfaceReturnTypeMismatch { span, declared_at, .. } => {
-				Diagnostic::error(msg, span).with_label(declared_at, "declared in interface here")
+			SemaError::InterfaceReceiverMismatch {
+				span, declared_at, ..
 			}
+			| SemaError::InterfaceParamCountMismatch {
+				span, declared_at, ..
+			}
+			| SemaError::InterfaceParamTypeMismatch {
+				span, declared_at, ..
+			}
+			| SemaError::InterfaceReturnTypeMismatch {
+				span, declared_at, ..
+			} => Diagnostic::error(msg, span).with_label(declared_at, "declared in interface here"),
 
-			SemaError::AssignToFinal { span, declared_at, .. } => {
-				Diagnostic::error(msg, span).with_label(declared_at, "declared as `final` here")
-			}
+			SemaError::AssignToFinal {
+				span, declared_at, ..
+			} => Diagnostic::error(msg, span).with_label(declared_at, "declared as `final` here"),
 
-			SemaError::CallArityMismatch { span, defined_at, .. } => {
-				Diagnostic::error(msg, span).with_label(defined_at, "defined here")
-			}
+			SemaError::CallArityMismatch {
+				span, defined_at, ..
+			} => Diagnostic::error(msg, span).with_label(defined_at, "defined here"),
 
 			SemaError::InvalidMainArity { span, .. }
 			| SemaError::RedefineBuiltin { span, .. }

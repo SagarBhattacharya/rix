@@ -1,5 +1,5 @@
 use super::Parser;
-use crate::frontend::ast::{Span, Symbol, TypeAnn};
+use crate::frontend::ast::{Span, Symbol, TypeAnn, TypeAnnKind};
 use crate::frontend::lexer::Token;
 
 pub(crate) enum Literal {
@@ -97,8 +97,11 @@ impl Parser<'_, '_> {
 		}
 
 		if allow_struct && self.eat(Token::LBrace) {
-			let (fields, end) =
-				self.parse_delimited(Token::RBrace, "expected `}` after struct fields", parse_field)?;
+			let (fields, end) = self.parse_delimited(
+				Token::RBrace,
+				"expected `}` after struct fields",
+				parse_field,
+			)?;
 			return Ok(IdentHead::Struct { name, fields, end });
 		}
 
@@ -146,27 +149,33 @@ impl Parser<'_, '_> {
 		})
 	}
 
-	/// `Type = IDENT [ "[" TypeList "]" ] ;`
+	/// `Type = IDENT [ "[" TypeList "]" ] { "?" } ;`
 	pub(crate) fn parse_type_ann(&mut self) -> Result<TypeAnn, ()> {
 		let (name, name_span) = self.expect_ident("expected type name")?;
-		if !self.eat(Token::LBracket) {
-			return Ok(TypeAnn {
-				name,
-				args: Vec::new(),
-				span: name_span,
-			});
+		let (args, base_end) = if self.eat(Token::LBracket) {
+			self.parse_delimited(
+				Token::RBracket,
+				"expected `]` after type arguments",
+				Self::parse_type_ann,
+			)?
+		} else {
+			(Vec::new(), name_span.end)
+		};
+
+		let mut ty = TypeAnn {
+			kind: TypeAnnKind::Named { name, args },
+			span: Span::new(name_span.start, base_end),
+		};
+
+		while self.eat(Token::Question) {
+			let span = ty.span.merge(self.prev_span());
+			ty = TypeAnn {
+				kind: TypeAnnKind::Optional(Box::new(ty)),
+				span,
+			};
 		}
 
-		let (args, end) = self.parse_delimited(
-			Token::RBracket,
-			"expected `]` after type arguments",
-			Self::parse_type_ann,
-		)?;
-		Ok(TypeAnn {
-			name,
-			args,
-			span: Span::new(name_span.start, end),
-		})
+		Ok(ty)
 	}
 }
 

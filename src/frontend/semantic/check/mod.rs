@@ -7,8 +7,10 @@ pub mod types;
 use rustc_hash::FxHashMap;
 use typed_index_collections::{TiVec, ti_vec};
 
-use crate::frontend::ast::{AstRepo, ExprId, FnDecl, ItemKind, Param, Program, Span, StmtId, Symbol, TypeAnn};
 use crate::errors::SemaError;
+use crate::frontend::ast::{
+	AstRepo, ExprId, FnDecl, ItemKind, Param, Program, Span, StmtId, Symbol, TypeAnn,
+};
 use crate::frontend::semantic::check::types::{Callee, CheckedModule, VarAccess};
 use crate::frontend::semantic::collect::syms::{FnSigInfo, SymbolEnv};
 use crate::frontend::semantic::collect::types::{NominalKind, TypeId, resolve_type_ann};
@@ -114,7 +116,11 @@ impl<'a> Checker<'a> {
 	}
 
 	pub(super) fn current_binding(&self, name: Symbol) -> Option<LocalBinding> {
-		self.scopes.last().and_then(|frame| frame.get(&name)).copied()
+		self
+			.scopes
+			.last()
+			.and_then(|frame| frame.get(&name))
+			.copied()
 	}
 
 	pub(super) fn bind(&mut self, name: Symbol, binding: LocalBinding) {
@@ -213,7 +219,11 @@ impl<'a> Checker<'a> {
 				continue;
 			}
 
-			let ty = sig.params.get(explicit_idx).copied().unwrap_or(TypeId::UNKNOWN);
+			let ty = sig
+				.params
+				.get(explicit_idx)
+				.copied()
+				.unwrap_or(TypeId::UNKNOWN);
 			explicit_idx += 1;
 			self.bind(*name, LocalBinding::Immutable { ty, span: *span });
 		}

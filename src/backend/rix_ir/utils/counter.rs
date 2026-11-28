@@ -14,7 +14,7 @@ impl ProcedureIdCounter {
 			next_value_id: 0,
 		}
 	}
-	
+
 	pub fn next_value(&mut self) -> ValueId {
 		let id = ValueId(self.next_value_id);
 		self.next_value_id += 1;
@@ -32,11 +32,11 @@ impl ProcedureIdCounter {
 		self.next_block_id += 1;
 		id
 	}
-	
+
 	pub fn slot_count(&self) -> u32 {
 		self.next_slot_id
 	}
-	
+
 	pub fn reset(&mut self) {
 		self.next_slot_id = 0;
 		self.next_block_id = 0;

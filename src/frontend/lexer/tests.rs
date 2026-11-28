@@ -20,7 +20,7 @@ fn lexes_keywords_and_identifier_boundaries() {
 		interface impl self move
 		if else while for in
 		break continue return
-		match true false _
+		match true false _ throws
 	";
 	assert_eq!(
 		lex_kinds(src),
@@ -46,6 +46,7 @@ fn lexes_keywords_and_identifier_boundaries() {
 			Ok(Token::True),
 			Ok(Token::False),
 			Ok(Token::Underscore),
+			Ok(Token::Throws)
 		]
 	);
 

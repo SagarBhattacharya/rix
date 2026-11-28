@@ -1,5 +1,5 @@
-use enumset::{EnumSet, enum_set};
 use crate::frontend::lexer::TokenKind;
+use enumset::{EnumSet, enum_set};
 
 pub(crate) type TokenSet = EnumSet<TokenKind>;
 
@@ -19,14 +19,7 @@ pub(crate) const STMT_RECOVERY: TokenSet = enum_set!(
 );
 
 pub(crate) const ITEM_RECOVERY: TokenSet = enum_set!(
-	TokenKind::Fn | 
-	TokenKind::Struct | 
-	TokenKind::Enum | 
-	TokenKind::Interface | 
-	TokenKind::Impl
+	TokenKind::Fn | TokenKind::Struct | TokenKind::Enum | TokenKind::Interface | TokenKind::Impl
 );
 
-pub(crate) const MEMBER_RECOVERY: TokenSet = enum_set!(
-	TokenKind::Fn | 
-	TokenKind::RBrace
-);
+pub(crate) const MEMBER_RECOVERY: TokenSet = enum_set!(TokenKind::Fn | TokenKind::RBrace);

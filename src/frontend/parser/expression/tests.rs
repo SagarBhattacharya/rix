@@ -86,5 +86,8 @@ fn desugars_interpolated_strings_and_preserves_error_offsets() {
 	let mut parser = Parser::from_source(src, &mut err_ast, &mut diag);
 	assert!(parser.parse_expr().is_err());
 	assert_eq!(diag.items().len(), 1);
-	assert_eq!(diag.items()[0].primary.start as usize, src.find('}').unwrap());
+	assert_eq!(
+		diag.items()[0].primary.start as usize,
+		src.find('}').unwrap()
+	);
 }

@@ -1,6 +1,6 @@
-use crate::errors::SemaError;
-use crate::frontend::ast::{AstRepo, Symbol, TypeAnn};
 use crate::FxIndexSet;
+use crate::errors::SemaError;
+use crate::frontend::ast::{AstRepo, Span, Symbol, TypeAnn, TypeAnnKind};
 
 /// Dense, `Copy` handle to an interned type stored inside a [`TypePool`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -110,10 +110,7 @@ impl TypePool {
 	/// Returns the structural [`TypeKind`] backing `id`.
 	#[inline]
 	pub fn kind(&self, id: TypeId) -> TypeKind {
-		*self
-			.types
-			.get_index(id.0 as usize)
-			.expect("invalid TypeId")
+		*self.types.get_index(id.0 as usize).expect("invalid TypeId")
 	}
 
 	/// Checks structural equality/variance (interface conformance is checked via `SymbolEnv`).
@@ -184,50 +181,55 @@ pub(in crate::frontend::semantic) fn resolve_type_ann<F>(
 where
 	F: Fn(Symbol) -> Option<NominalKind>,
 {
-	match ast.resolve(ann.name) {
+	let (name, args) = match &ann.kind {
+		TypeAnnKind::Named { name, args } => (*name, args.as_slice()),
+		TypeAnnKind::Optional(_) => return TypeId::UNKNOWN, // wired in Step 2
+	};
+	
+	match ast.resolve(name) {
 		"Int" => {
-			reject_type_args(ast, ann, errors);
+			reject_type_args(ast, name, args, ann.span, errors);
 			TypeId::INT
 		}
 		"Float" => {
-			reject_type_args(ast, ann, errors);
+			reject_type_args(ast, name, args, ann.span, errors);
 			TypeId::FLOAT
 		}
 		"Bool" => {
-			reject_type_args(ast, ann, errors);
+			reject_type_args(ast, name, args, ann.span, errors);
 			TypeId::BOOL
 		}
 		"Str" => {
-			reject_type_args(ast, ann, errors);
+			reject_type_args(ast, name, args, ann.span, errors);
 			TypeId::STR
 		}
 		"Unit" => {
-			reject_type_args(ast, ann, errors);
+			reject_type_args(ast, name, args, ann.span, errors);
 			TypeId::UNIT
 		}
 		"List" => {
-			if ann.args.len() != 1 {
+			if args.len() != 1 {
 				errors.push(SemaError::ListTypeArgArity {
-					found: ann.args.len(),
+					found: args.len(),
 					span: ann.span,
 				});
 				return pool.intern_list(TypeId::UNKNOWN);
 			}
-			let inner = resolve_type_ann(ast, &ann.args[0], lookup_nominal, pool, errors);
+			let inner = resolve_type_ann(ast, &args[0], lookup_nominal, pool, errors);
 			pool.intern_list(inner)
 		}
-		other => match lookup_nominal(ann.name) {
+		other => match lookup_nominal(name) {
 			Some(NominalKind::Struct(id)) => {
-				reject_type_args(ast, ann, errors);
-				pool.intern_struct(id, ann.name)
+				reject_type_args(ast, name, args, ann.span, errors);
+				pool.intern_struct(id, name)
 			}
 			Some(NominalKind::Enum(id)) => {
-				reject_type_args(ast, ann, errors);
-				pool.intern_enum(id, ann.name)
+				reject_type_args(ast, name, args, ann.span, errors);
+				pool.intern_enum(id, name)
 			}
 			Some(NominalKind::Interface(id)) => {
-				reject_type_args(ast, ann, errors);
-				pool.intern_interface(id, ann.name)
+				reject_type_args(ast, name, args, ann.span, errors);
+				pool.intern_interface(id, name)
 			}
 			None => {
 				errors.push(SemaError::UnknownType {
@@ -240,11 +242,17 @@ where
 	}
 }
 
-fn reject_type_args(ast: &AstRepo, ann: &TypeAnn, errors: &mut Vec<SemaError>) {
-	if !ann.args.is_empty() {
+fn reject_type_args(
+	ast: &AstRepo, 
+	name: Symbol,
+	args: &[TypeAnn],
+	span: Span,
+	errors: &mut Vec<SemaError>
+) {
+	if !args.is_empty() {
 		errors.push(SemaError::UnexpectedTypeArgs {
-			name: ast.resolve(ann.name).to_string(),
-			span: ann.span,
+			name: ast.resolve(name).to_string(),
+			span,
 		});
 	}
 }

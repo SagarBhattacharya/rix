@@ -2,8 +2,8 @@ use core::alloc::Layout;
 use core::{slice, str};
 use rix_abi::{HeapHeader, HeapKind, Tagged};
 
-use crate::utils::gc;
 use crate::objects::heap::{expect_heap_obj, read_inline_slot, write_inline_slot};
+use crate::utils::gc;
 use crate::utils::panic::{abort_with_fmt, abort_with_msg};
 
 /// Static descriptor emitted in `.rodata` by QBE codegen for each `struct` in the module.
@@ -69,7 +69,8 @@ pub extern "C" fn __rix_rt_struct_new(type_id: i64, field_count: i64) -> Tagged 
 
 	let raw = gc::alloc_traced(layout);
 	unsafe {
-		raw.cast::<HeapHeader>()
+		raw
+			.cast::<HeapHeader>()
 			.write(HeapHeader::new(HeapKind::Struct, type_id, count_u32));
 
 		let inst = &*raw.cast::<RixStruct>();

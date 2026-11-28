@@ -38,10 +38,7 @@ impl Mangler {
 
 	/// Mangled linker symbol for an inherent method or associated function (`rix_fn_Rect__new`).
 	#[inline]
-	pub const fn inherent_method<'a>(
-		target_type: &'a str,
-		method: &'a str,
-	) -> InherentMethodSym<'a> {
+	pub const fn inherent_method<'a>(target_type: &'a str, method: &'a str) -> InherentMethodSym<'a> {
 		InherentMethodSym {
 			target_type,
 			method,
@@ -88,10 +85,7 @@ impl Mangler {
 
 	/// Mangled symbol for the method pointer array backing an itable.
 	#[inline]
-	pub const fn itable_methods<'a>(
-		target_type: &'a str,
-		interface_name: &'a str,
-	) -> ItableSym<'a> {
+	pub const fn itable_methods<'a>(target_type: &'a str, interface_name: &'a str) -> ItableSym<'a> {
 		ItableSym {
 			prefix: "rix_vtm_",
 			target_type,

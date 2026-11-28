@@ -7,8 +7,8 @@ mod utils;
 #[cfg(not(test))]
 #[unsafe(no_mangle)]
 pub extern "C" fn main() -> i32 {
-	use rix_abi::Tagged;
 	use crate::utils::panic::writeln_stdout_fmt;
+	use rix_abi::Tagged;
 
 	unsafe extern "C" {
 		fn rix_main() -> Tagged;
@@ -19,7 +19,7 @@ pub extern "C" fn main() -> i32 {
 	if result.is_int() {
 		let mut buf = itoa::Buffer::new();
 		writeln_stdout_fmt(format_args!(
-			"rix_main => {}", 
+			"rix_main => {}",
 			buf.format(result.untag_int())
 		));
 	}
@@ -28,8 +28,6 @@ pub extern "C" fn main() -> i32 {
 
 #[cfg(test)]
 mod abi_contract_tests {
-	use rix_abi::{BuiltinFn, InternalFn, IntrinsicMethod, RuntimeSymbol, Tagged};
-	use crate::utils::builtins::{__rix_rt_trap, rix_bi_panic, rix_bi_print};
 	use crate::objects::enums::{
 		__rix_rt_enum_new, __rix_rt_enum_slot_get, __rix_rt_enum_slot_set, __rix_rt_enum_tag,
 	};
@@ -39,6 +37,8 @@ mod abi_contract_tests {
 	};
 	use crate::objects::strings::{__rix_rt_add, __rix_rt_str_new};
 	use crate::objects::structs::{__rix_rt_field_get, __rix_rt_field_set, __rix_rt_struct_new};
+	use crate::utils::builtins::{__rix_rt_trap, rix_bi_panic, rix_bi_print};
+	use rix_abi::{BuiltinFn, InternalFn, IntrinsicMethod, RuntimeSymbol, Tagged};
 
 	/// Type-checks an `extern "C"` function pointer against its declared ABI arity.
 	fn assert_arity<F>(sym: impl Into<RuntimeSymbol>, arity: usize, _fn_ptr: F) {

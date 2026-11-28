@@ -1,6 +1,6 @@
-use rustc_hash::FxHashMap;
 use crate::backend::rix_ir::{SlotId, ValueId};
 use crate::frontend::ast::Symbol;
+use rustc_hash::FxHashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Binding {
@@ -47,14 +47,16 @@ impl ScopeManager {
 
 	/// Check whether `name` is already declared in the innermost scope.
 	pub fn is_declared_in_current(&self, name: Symbol) -> bool {
-		self.frames
+		self
+			.frames
 			.last()
 			.is_some_and(|frame| frame.contains_key(&name))
 	}
 
 	/// Resolve `name` from innermost scope to outermost scope.
 	pub fn resolve(&self, name: Symbol) -> Option<Binding> {
-		self.frames
+		self
+			.frames
 			.iter()
 			.rev()
 			.find_map(|frame| frame.get(&name).copied())

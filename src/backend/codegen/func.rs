@@ -1,11 +1,11 @@
 use qbe::{Block, Cmp, Function, Instr, Linkage, Type, Value};
 use rix_abi::{InternalFn, Mangler, RuntimeSymbol, Tagged};
 
+use crate::FxIndexSet;
 use crate::backend::rix_ir::{
 	BlockId, IrBinOp, IrUnaryOp, RixBasicBlock, RixInstr, RixPhi, RixProcedure, RixTerm, SlotId,
 	ValueId,
 };
-use crate::FxIndexSet;
 
 pub(super) struct QbeFnEmitter<'a> {
 	temp_idx: u32,
@@ -13,10 +13,7 @@ pub(super) struct QbeFnEmitter<'a> {
 }
 
 impl<'a> QbeFnEmitter<'a> {
-	pub(super) fn emit_procedure(
-		proc: &RixProcedure,
-		strings: &'a FxIndexSet<String>,
-	) -> Function {
+	pub(super) fn emit_procedure(proc: &RixProcedure, strings: &'a FxIndexSet<String>) -> Function {
 		let params = proc
 			.params
 			.iter()
@@ -30,7 +27,10 @@ impl<'a> QbeFnEmitter<'a> {
 			Some(Type::Long),
 		);
 
-		let mut emitter = Self { temp_idx: 0, strings };
+		let mut emitter = Self {
+			temp_idx: 0,
+			strings,
+		};
 
 		for (i, bb) in proc.blocks.iter().enumerate() {
 			let qbb = qfn.add_block(block_label(bb.id));
@@ -91,7 +91,10 @@ impl<'a> QbeFnEmitter<'a> {
 			RixInstr::StrConst { dst, str_idx } => {
 				let byte_len = self.strings[*str_idx].len() as u64;
 				let args = vec![
-					(Type::Long, Value::Global(Mangler::string_lit(*str_idx).to_string())),
+					(
+						Type::Long,
+						Value::Global(Mangler::string_lit(*str_idx).to_string()),
+					),
 					(Type::Long, Value::Const(byte_len)),
 				];
 				qbb.assign_instr(
@@ -151,7 +154,11 @@ impl<'a> QbeFnEmitter<'a> {
 			RixInstr::RuntimeCall { dst, func, args } => {
 				self.emit_runtime_call(qbb, *dst, *func, args);
 			}
-			RixInstr::StructNew { dst, type_id, field_count } => {
+			RixInstr::StructNew {
+				dst,
+				type_id,
+				field_count,
+			} => {
 				let args = vec![
 					(Type::Long, Value::Const(u64::from(*type_id))),
 					(Type::Long, Value::Const(u64::from(*field_count))),
@@ -162,11 +169,18 @@ impl<'a> QbeFnEmitter<'a> {
 					Instr::Call(InternalFn::StructNew.symbol().to_string(), args, None),
 				);
 			}
-			RixInstr::FieldGet { dst, obj, field_str_idx } => {
+			RixInstr::FieldGet {
+				dst,
+				obj,
+				field_str_idx,
+			} => {
 				let byte_len = self.strings[*field_str_idx].len() as u64;
 				let args = vec![
 					(Type::Long, val_reg(*obj)),
-					(Type::Long, Value::Global(Mangler::string_lit(*field_str_idx).to_string())),
+					(
+						Type::Long,
+						Value::Global(Mangler::string_lit(*field_str_idx).to_string()),
+					),
 					(Type::Long, Value::Const(byte_len)),
 				];
 				qbb.assign_instr(
@@ -175,11 +189,19 @@ impl<'a> QbeFnEmitter<'a> {
 					Instr::Call(InternalFn::FieldGet.symbol().to_string(), args, None),
 				);
 			}
-			RixInstr::FieldSet { dst, obj, field_str_idx, val } => {
+			RixInstr::FieldSet {
+				dst,
+				obj,
+				field_str_idx,
+				val,
+			} => {
 				let byte_len = self.strings[*field_str_idx].len() as u64;
 				let args = vec![
 					(Type::Long, val_reg(*obj)),
-					(Type::Long, Value::Global(Mangler::string_lit(*field_str_idx).to_string())),
+					(
+						Type::Long,
+						Value::Global(Mangler::string_lit(*field_str_idx).to_string()),
+					),
 					(Type::Long, Value::Const(byte_len)),
 					(Type::Long, val_reg(*val)),
 				];
@@ -189,7 +211,12 @@ impl<'a> QbeFnEmitter<'a> {
 					Instr::Call(InternalFn::FieldSet.symbol().to_string(), args, None),
 				);
 			}
-			RixInstr::EnumNew { dst, enum_id, variant_idx, slot_count } => {
+			RixInstr::EnumNew {
+				dst,
+				enum_id,
+				variant_idx,
+				slot_count,
+			} => {
 				let args = vec![
 					(Type::Long, Value::Const(u64::from(*enum_id))),
 					(Type::Long, Value::Const(u64::from(*variant_idx))),
@@ -201,7 +228,12 @@ impl<'a> QbeFnEmitter<'a> {
 					Instr::Call(InternalFn::EnumNew.symbol().to_string(), args, None),
 				);
 			}
-			RixInstr::EnumSlotSet { dst, val, slot_idx, item } => {
+			RixInstr::EnumSlotSet {
+				dst,
+				val,
+				slot_idx,
+				item,
+			} => {
 				let args = vec![
 					(Type::Long, val_reg(*val)),
 					(Type::Long, Value::Const(u64::from(*slot_idx))),
@@ -307,7 +339,11 @@ impl<'a> QbeFnEmitter<'a> {
 					_ => unreachable!(),
 				};
 				qbb.assign_instr(raw.clone(), Type::Long, math);
-				qbb.assign_instr(shifted.clone(), Type::Long, Instr::Shl(raw, Value::Const(shift)));
+				qbb.assign_instr(
+					shifted.clone(),
+					Type::Long,
+					Instr::Shl(raw, Value::Const(shift)),
+				);
 				qbb.assign_instr(out, Type::Long, Instr::Or(shifted, Value::Const(int_tag)));
 			}
 			IrBinOp::Eq | IrBinOp::Neq | IrBinOp::Lt | IrBinOp::Lte | IrBinOp::Gt | IrBinOp::Gte => {
@@ -325,7 +361,11 @@ impl<'a> QbeFnEmitter<'a> {
 				let bool_shift = (Tagged::TRUE.0 ^ Tagged::FALSE.0).trailing_zeros() as u64;
 
 				qbb.assign_instr(bit.clone(), Type::Long, Instr::Cmp(Type::Long, cmp, l, r));
-				qbb.assign_instr(shifted.clone(), Type::Long, Instr::Shl(bit, Value::Const(bool_shift)));
+				qbb.assign_instr(
+					shifted.clone(),
+					Type::Long,
+					Instr::Shl(bit, Value::Const(bool_shift)),
+				);
 				qbb.assign_instr(
 					out,
 					Type::Long,

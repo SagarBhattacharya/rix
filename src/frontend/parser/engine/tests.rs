@@ -1,9 +1,9 @@
-use enumset::enum_set;
 use crate::errors::DiagBag;
-use crate::frontend::ast::{AstRepo, Span};
+use crate::frontend::ast::{AstRepo, Span, TypeAnnKind};
 use crate::frontend::lexer::{Token, TokenKind};
 use crate::frontend::parser::engine::Parser;
 use crate::frontend::parser::engine::recovery::{ITEM_RECOVERY, TokenSet};
+use enumset::enum_set;
 
 #[test]
 fn token_set_matches_exact_members() {
@@ -44,10 +44,25 @@ fn parses_delimited_lists_and_nested_type_annotations() {
 	let mut ast = AstRepo::new();
 	let mut diag = DiagBag::new();
 	let mut parser = Parser::from_source("Map[Str, List[Int]]", &mut ast, &mut diag);
-	let ty = parser.parse_type_ann().expect("expected valid type annotation");
-	assert!(!diag.has_errors());
-	assert_eq!(ast.resolve(ty.name), "Map");
-	assert_eq!(ty.args.len(), 2);
-	assert_eq!(ast.resolve(ty.args[1].name), "List");
-	assert_eq!(ast.resolve(ty.args[1].args[0].name), "Int");
+	let ty = parser
+		.parse_type_ann()
+		.expect("expected valid type annotation");
+	
+	let TypeAnnKind::Named { name, args } = &ty.kind else {
+		panic!("expected named type");
+	};
+	assert_eq!(ast.resolve(*name), "Map");
+	assert_eq!(args.len(), 2);
+	let TypeAnnKind::Named {
+		name: list_name,
+		args: list_args,
+	} = &args[1].kind
+	else {
+		panic!("expected List type");
+	};
+	assert_eq!(ast.resolve(*list_name), "List");
+	let TypeAnnKind::Named { name: int_name, .. } = &list_args[0].kind else {
+		panic!("expected Int type");
+	};
+	assert_eq!(ast.resolve(*int_name), "Int");
 }

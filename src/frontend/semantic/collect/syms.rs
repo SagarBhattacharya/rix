@@ -16,9 +16,7 @@ pub struct StructInfo {
 pub enum VariantShape {
 	Unit,
 	Tuple(Vec<TypeId>),
-	Struct {
-		fields: FxIndexMap<Symbol, TypeId>,
-	},
+	Struct { fields: FxIndexMap<Symbol, TypeId> },
 }
 
 #[derive(Debug, Clone)]

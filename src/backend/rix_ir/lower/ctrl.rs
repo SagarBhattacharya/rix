@@ -51,12 +51,7 @@ impl RixProcedureBuilder<'_> {
 		dst
 	}
 
-	pub(super) fn lower_short_circuit(
-		&mut self,
-		lhs: ExprId,
-		rhs: ExprId,
-		is_and: bool,
-	) -> ValueId {
+	pub(super) fn lower_short_circuit(&mut self, lhs: ExprId, rhs: ExprId, is_and: bool) -> ValueId {
 		let lhs_val = self.lower_expr(lhs);
 		let lhs_end_bb = self.current_id();
 
@@ -69,7 +64,11 @@ impl RixProcedureBuilder<'_> {
 		} else {
 			(join_id, rhs_id)
 		};
-		self.seal_block(RixTerm::Branch { cond: lhs_val, then_bb, else_bb });
+		self.seal_block(RixTerm::Branch {
+			cond: lhs_val,
+			then_bb,
+			else_bb,
+		});
 
 		self.switch_to(rhs_bb);
 		let rhs_val = self.lower_expr(rhs);
@@ -90,11 +89,7 @@ impl RixProcedureBuilder<'_> {
 		let cond_bb = self.new_block("while.cond");
 		let body_bb = self.new_block("while.body");
 		let exit_bb = self.new_block("while.exit");
-		let (cond_id, body_id, exit_id) = (
-			cond_bb.id(),
-			body_bb.id(),
-			exit_bb.id(),
-		);
+		let (cond_id, body_id, exit_id) = (cond_bb.id(), body_bb.id(), exit_bb.id());
 
 		self.seal_block(RixTerm::Jump(cond_id));
 
@@ -131,12 +126,8 @@ impl RixProcedureBuilder<'_> {
 		let body_bb = self.new_block("for.body");
 		let step_bb = self.new_block("for.step");
 		let exit_bb = self.new_block("for.exit");
-		let (cond_id, body_id, step_id, exit_id) = (
-			cond_bb.id(),
-			body_bb.id(),
-			step_bb.id(),
-			exit_bb.id(),
-		);
+		let (cond_id, body_id, step_id, exit_id) =
+			(cond_bb.id(), body_bb.id(), step_bb.id(), exit_bb.id());
 
 		self.seal_block(RixTerm::Jump(cond_id));
 

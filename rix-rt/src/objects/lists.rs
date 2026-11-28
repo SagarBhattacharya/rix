@@ -3,8 +3,8 @@ use core::mem::{align_of, size_of};
 use core::ptr;
 use rix_abi::{HeapHeader, HeapKind, Tagged};
 
-use crate::utils::gc;
 use crate::objects::heap::expect_heap_obj;
+use crate::utils::gc;
 use crate::utils::panic::{abort_with_fmt, abort_with_msg};
 
 /// Heap layout for growable dynamic arrays:
@@ -94,7 +94,8 @@ pub extern "C" fn rix_m_list_push(list: Tagged, val: Tagged) -> Tagged {
 		let new_cap = if cap == 0 {
 			4
 		} else {
-			cap.checked_mul(2)
+			cap
+				.checked_mul(2)
 				.unwrap_or_else(|| abort_with_msg("list capacity overflow"))
 		};
 		let new_data = alloc_tagged_buffer(new_cap);
