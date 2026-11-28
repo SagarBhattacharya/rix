@@ -7,7 +7,7 @@ use crate::frontend::ParsedUnit;
 use crate::frontend::ast::{AstRepo, FnDecl, ItemKind, Param, Symbol};
 use crate::frontend::semantic::check::types::CheckedModule;
 use crate::frontend::semantic::collect::syms::ImplInfo;
-use crate::frontend::semantic::collect::types::TypeKind;
+use crate::frontend::semantic::collect::types::{OPTION_ENUM_ID, RESULT_ENUM_ID, TypeId, TypeKind};
 
 mod ctrl;
 mod expr;
@@ -47,6 +47,7 @@ impl RixModuleBuilder {
 						decl,
 						parsed_unit.ast.resolve(decl.name).to_string(),
 						None,
+						resolved.fn_sigs[&decl.name].ret_type,
 					);
 					self.module.functions.push(proc);
 				}
@@ -62,7 +63,21 @@ impl RixModuleBuilder {
 							}
 							None => Mangler::inherent_method_id(target_str, method_str).to_string(),
 						};
-						let proc = self.lower_fn(&parsed_unit.ast, resolved, method, mangled_name, self_sym);
+						let ret_ty = resolved
+							.impl_blocks
+							.iter()
+							.find(|imp| imp.span == impl_decl.span)
+							.and_then(|imp| imp.methods.get(&method.name))
+							.expect("method signature must be collected")
+							.ret_type;
+						let proc = self.lower_fn(
+							&parsed_unit.ast,
+							resolved,
+							method,
+							mangled_name,
+							self_sym,
+							ret_ty,
+						);
 						self.module.functions.push(proc);
 					}
 				}
@@ -80,6 +95,7 @@ impl RixModuleBuilder {
 		decl: &FnDecl,
 		proc_name: String,
 		self_sym: Option<Symbol>,
+		ret_ty: TypeId,
 	) -> RixProcedure {
 		let mut builder = RixProcedureBuilder::new(ast, resolved, &mut self.module, proc_name);
 
@@ -98,7 +114,18 @@ impl RixModuleBuilder {
 			}
 		}
 
-		if let Some(tail) = builder.lower_block(&decl.body) {
+		if let Some(mut tail) = builder.lower_block(&decl.body) {
+			if decl.body.tail_expr.is_none() {
+				match resolved.types.kind(ret_ty) {
+					TypeKind::Option(inner) if inner == TypeId::UNIT => {
+						tail = builder.lower_enum_values(OPTION_ENUM_ID, 0, vec![tail]);
+					}
+					TypeKind::Result { ok, .. } if ok == TypeId::UNIT => {
+						tail = builder.lower_enum_values(RESULT_ENUM_ID, 0, vec![tail]);
+					}
+					_ => {}
+				}
+			}
 			builder.seal_block(RixTerm::Return(tail));
 		}
 

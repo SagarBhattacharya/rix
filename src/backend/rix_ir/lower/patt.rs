@@ -47,8 +47,16 @@ impl RixProcedureBuilder<'_> {
 			(enum_info.enum_id, var_info.variant_idx, slots)
 		};
 
-		let slot_count = u16::try_from(slot_values.len()).expect("too many enum payload slots");
+		self.lower_enum_values(enum_id, variant_idx, slot_values)
+	}
 
+	pub(super) fn lower_enum_values(
+		&mut self,
+		enum_id: u16,
+		variant_idx: u32,
+		slot_values: Vec<ValueId>,
+	) -> ValueId {
+		let slot_count = u16::try_from(slot_values.len()).expect("too many enum payload slots");
 		let dst = self.ids.next_value();
 		self.emit(RixInstr::EnumNew {
 			dst,

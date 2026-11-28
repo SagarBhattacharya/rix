@@ -2,7 +2,7 @@ use rustc_hash::FxHashSet;
 
 use crate::errors::SemaError;
 use crate::frontend::ast::{BinaryOp, ExprId, ExprKind, FieldInit, Span, Symbol, UnaryOp};
-use crate::frontend::semantic::check::types::{TryKind, VarAccess};
+use crate::frontend::semantic::check::types::{Callee, ImplicitEnumCtor, TryKind, VarAccess};
 use crate::frontend::semantic::check::{Checker, LocalBinding};
 use crate::frontend::semantic::collect::types::{TypeId, TypeKind};
 
@@ -11,6 +11,243 @@ impl Checker<'_> {
 		let ty = self.eval_expr(expr_id);
 		self.expr_types[expr_id] = ty;
 		ty
+	}
+
+	pub(super) fn check_expr_expected(&mut self, expr_id: ExprId, expected: TypeId) -> TypeId {
+		if expected == TypeId::UNKNOWN {
+			return self.check_expr(expr_id);
+		}
+
+		let (kind, span) = (self.ast[expr_id].kind.clone(), self.ast[expr_id].span);
+		match kind {
+			ExprKind::Block(block) => {
+				let actual = self.check_block_expected(&block, expected);
+				if !self.env.is_assignable(expected, actual) {
+					let ctor = match self.env.types.kind(expected) {
+						TypeKind::Option(inner) if self.env.is_assignable(inner, actual) => {
+							Some(ImplicitEnumCtor::OptionSome)
+						}
+						TypeKind::Result { ok, .. } if self.env.is_assignable(ok, actual) => {
+							Some(ImplicitEnumCtor::ResultOk)
+						}
+						_ => None,
+					};
+					if let Some(ctor) = ctor {
+						self.implicit_enum_ctors[expr_id] = Some(ctor);
+						self.expr_types[expr_id] = expected;
+						return expected;
+					}
+				}
+				self.expr_types[expr_id] = actual;
+				return actual;
+			}
+			ExprKind::If {
+				else_branch: None, ..
+			} if matches!(
+				self.env.types.kind(expected),
+				TypeKind::Option(inner) | TypeKind::Result { ok: inner, .. }
+					if self.env.is_assignable(inner, TypeId::UNIT)
+			) =>
+			{
+				self.check_expr(expr_id);
+				let ctor = match self.env.types.kind(expected) {
+					TypeKind::Option(_) => ImplicitEnumCtor::OptionSome,
+					TypeKind::Result { .. } => ImplicitEnumCtor::ResultOk,
+					_ => unreachable!(),
+				};
+				self.implicit_enum_ctors[expr_id] = Some(ctor);
+				self.expr_types[expr_id] = expected;
+				return expected;
+			}
+			ExprKind::If {
+				cond,
+				then_branch,
+				else_branch,
+			} => return self.check_if_expected(expr_id, cond, &then_branch, else_branch, expected),
+			ExprKind::Match { scrutinee, arms } => {
+				return self.check_match_expected(expr_id, scrutinee, &arms, Some(expected));
+			}
+			ExprKind::List(items) => {
+				if let TypeKind::List(elem_ty) = self.env.types.kind(expected) {
+					for &item in &items {
+						let actual = self.check_expr_expected(item, elem_ty);
+						if !self.env.is_assignable(elem_ty, actual) {
+							self.errors.push(SemaError::TypeMismatch {
+								expected: self.ty_name(elem_ty),
+								found: self.ty_name(actual),
+								span: self.ast[item].span,
+							});
+						}
+					}
+					self.expr_types[expr_id] = expected;
+					return expected;
+				}
+			}
+			ExprKind::PathCall {
+				qualifier,
+				member,
+				args,
+			} => {
+				let expected_payload = match (
+					self.sym_name(qualifier),
+					self.sym_name(member),
+					self.env.types.kind(expected),
+				) {
+					("Option", "Some", TypeKind::Option(inner))
+					| ("Result", "Ok", TypeKind::Result { ok: inner, .. }) => Some(inner),
+					("Result", "Err", TypeKind::Result { err, .. }) => Some(err),
+					_ => None,
+				};
+				if let Some(payload_ty) = expected_payload {
+					if args.len() != 1 {
+						self.errors.push(SemaError::EnumTupleArityMismatch {
+							enum_name: self.sym_name(qualifier).to_string(),
+							variant: self.sym_name(member).to_string(),
+							expected: 1,
+							found: args.len(),
+							span,
+						});
+					}
+					for &arg in args.iter().take(1) {
+						let actual = self.check_expr_expected(arg, payload_ty);
+						if !self.env.is_assignable(payload_ty, actual) {
+							self.errors.push(SemaError::EnumTuplePayloadTypeMismatch {
+								expected: self.ty_name(payload_ty),
+								found: self.ty_name(actual),
+								span: self.ast[arg].span,
+							});
+						}
+					}
+					for &arg in args.iter().skip(1) {
+						self.check_expr(arg);
+					}
+					self.call_targets[expr_id] = Some(Callee::EnumVariantTuple {
+						enum_name: qualifier,
+						variant: member,
+					});
+					self.expr_types[expr_id] = expected;
+					return expected;
+				}
+			}
+			ExprKind::Ident(name) if self.sym_name(name) == "None" && self.resolve(name).is_none() => {
+				if matches!(self.env.types.kind(expected), TypeKind::Option(_)) {
+					self.implicit_enum_ctors[expr_id] = Some(ImplicitEnumCtor::OptionNone);
+					self.expr_types[expr_id] = expected;
+					return expected;
+				}
+			}
+			ExprKind::Call { callee, args } if self.is_implicit_err_call(callee) => {
+				if let TypeKind::Result { err, .. } = self.env.types.kind(expected) {
+					if args.len() != 1 {
+						self.errors.push(SemaError::EnumTupleArityMismatch {
+							enum_name: "Result".to_string(),
+							variant: "Err".to_string(),
+							expected: 1,
+							found: args.len(),
+							span,
+						});
+					}
+					for &arg in args.iter().take(1) {
+						let actual = self.check_expr_expected(arg, err);
+						if !self.env.is_assignable(err, actual) {
+							self.errors.push(SemaError::EnumTuplePayloadTypeMismatch {
+								expected: self.ty_name(err),
+								found: self.ty_name(actual),
+								span: self.ast[arg].span,
+							});
+						}
+					}
+					for &arg in args.iter().skip(1) {
+						self.check_expr(arg);
+					}
+					self.implicit_enum_ctors[expr_id] = Some(ImplicitEnumCtor::ResultErr);
+					self.expr_types[expr_id] = expected;
+					return expected;
+				}
+			}
+			_ => {}
+		}
+
+		let actual = self.check_expr(expr_id);
+		if self.env.is_assignable(expected, actual) {
+			return actual;
+		}
+
+		let ctor = match self.env.types.kind(expected) {
+			TypeKind::Option(inner) if self.env.is_assignable(inner, actual) => {
+				Some(ImplicitEnumCtor::OptionSome)
+			}
+			TypeKind::Result { ok, .. } if self.env.is_assignable(ok, actual) => {
+				Some(ImplicitEnumCtor::ResultOk)
+			}
+			_ => None,
+		};
+		if let Some(ctor) = ctor {
+			self.implicit_enum_ctors[expr_id] = Some(ctor);
+			self.expr_types[expr_id] = expected;
+			expected
+		} else {
+			actual
+		}
+	}
+
+	fn check_if_expected(
+		&mut self,
+		expr_id: ExprId,
+		cond: ExprId,
+		then_branch: &crate::frontend::ast::Block,
+		else_branch: Option<ExprId>,
+		expected: TypeId,
+	) -> TypeId {
+		let cond_ty = self.check_expr(cond);
+		if cond_ty != TypeId::BOOL && cond_ty != TypeId::UNKNOWN {
+			self.errors.push(SemaError::IfCondNotBool {
+				found: self.ty_name(cond_ty),
+				span: self.ast[cond].span,
+			});
+		}
+
+		let then_ty = self.check_block_expected(then_branch, expected);
+		if !self.env.is_assignable(expected, then_ty) {
+			self.errors.push(SemaError::TypeMismatch {
+				expected: self.ty_name(expected),
+				found: self.ty_name(then_ty),
+				span: then_branch.span,
+			});
+		}
+		match else_branch {
+			Some(else_expr) => {
+				let ty = self.check_expr_expected(else_expr, expected);
+				if !self.env.is_assignable(expected, ty) {
+					self.errors.push(SemaError::TypeMismatch {
+						expected: self.ty_name(expected),
+						found: self.ty_name(ty),
+						span: self.ast[else_expr].span,
+					});
+				}
+				ty
+			}
+			None => TypeId::UNIT,
+		};
+		if else_branch.is_none() && !self.env.is_assignable(expected, TypeId::UNIT) {
+			self.errors.push(SemaError::TypeMismatch {
+				expected: self.ty_name(expected),
+				found: self.ty_name(TypeId::UNIT),
+				span: self.ast[expr_id].span,
+			});
+		}
+
+		self.expr_types[expr_id] = expected;
+		expected
+	}
+
+	fn is_implicit_err_call(&self, callee: ExprId) -> bool {
+		let ExprKind::Ident(name) = &self.ast[callee].kind else {
+			return false;
+		};
+		self.sym_name(*name) == "Err"
+			&& self.resolve(*name).is_none()
+			&& !self.env.fn_sigs.contains_key(name)
 	}
 
 	fn eval_expr(&mut self, expr_id: ExprId) -> TypeId {
@@ -32,10 +269,17 @@ impl Checker<'_> {
 				}
 				Some(LocalBinding::Poisoned) => TypeId::UNKNOWN,
 				None => {
-					self.errors.push(SemaError::UndefinedVariable {
-						name: self.sym_name(*name).to_string(),
-						span: expr.span,
-					});
+					if self.sym_name(*name) == "None" {
+						self.errors.push(SemaError::CannotInferFallibleConstructor {
+							constructor: "None".to_string(),
+							span: expr.span,
+						});
+					} else {
+						self.errors.push(SemaError::UndefinedVariable {
+							name: self.sym_name(*name).to_string(),
+							span: expr.span,
+						});
+					}
 					TypeId::UNKNOWN
 				}
 			},
@@ -310,9 +554,9 @@ impl Checker<'_> {
 
 		let mut seen = FxHashSet::with_capacity_and_hasher(fields.len(), Default::default());
 		for f in fields {
-			let val_ty = self.check_expr(f.value);
 			let field_name = self.sym_name(f.name);
 			let Some(&expected_ty) = info.fields.get(&f.name) else {
+				self.check_expr(f.value);
 				self.errors.push(SemaError::UnknownStructField {
 					struct_name: struct_name.to_string(),
 					field: field_name.to_string(),
@@ -320,6 +564,7 @@ impl Checker<'_> {
 				});
 				continue;
 			};
+			let val_ty = self.check_expr_expected(f.value, expected_ty);
 			if !seen.insert(f.name) {
 				self.errors.push(SemaError::DuplicateFieldInit {
 					field: field_name.to_string(),

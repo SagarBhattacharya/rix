@@ -7,10 +7,48 @@ use crate::frontend::ast::{
 	AssignOp, BinaryOp, EnumInitPayload, ExprId, ExprKind, Symbol, UnaryOp,
 };
 use crate::frontend::semantic::check::types::Callee;
-use crate::frontend::semantic::collect::types::TypeId;
+use crate::frontend::semantic::check::types::ImplicitEnumCtor;
+use crate::frontend::semantic::collect::types::{OPTION_ENUM_ID, RESULT_ENUM_ID, TypeId};
 
 impl RixProcedureBuilder<'_> {
 	pub(super) fn lower_expr(&mut self, expr_id: ExprId) -> ValueId {
+		if let Some(ctor) = self.resolved.implicit_enum_ctors[expr_id] {
+			return self.lower_implicit_enum_ctor(expr_id, ctor);
+		}
+		self.lower_expr_inner(expr_id)
+	}
+
+	fn lower_implicit_enum_ctor(&mut self, expr_id: ExprId, ctor: ImplicitEnumCtor) -> ValueId {
+		let payload = match ctor {
+			ImplicitEnumCtor::OptionSome | ImplicitEnumCtor::ResultOk => {
+				vec![self.lower_expr_inner(expr_id)]
+			}
+			ImplicitEnumCtor::OptionNone => Vec::new(),
+			ImplicitEnumCtor::ResultErr => {
+				let ExprKind::Call { args, .. } = &self.ast[expr_id].kind else {
+					unreachable!("implicit Err constructor must be a call")
+				};
+				args.iter().map(|&arg| self.lower_expr(arg)).collect()
+			}
+		};
+		self.lower_implicit_enum_values(ctor, payload)
+	}
+
+	pub(super) fn lower_implicit_enum_values(
+		&mut self,
+		ctor: ImplicitEnumCtor,
+		payload: Vec<ValueId>,
+	) -> ValueId {
+		let (enum_id, variant_idx) = match ctor {
+			ImplicitEnumCtor::OptionSome => (OPTION_ENUM_ID, 0),
+			ImplicitEnumCtor::OptionNone => (OPTION_ENUM_ID, 1),
+			ImplicitEnumCtor::ResultOk => (RESULT_ENUM_ID, 0),
+			ImplicitEnumCtor::ResultErr => (RESULT_ENUM_ID, 1),
+		};
+		self.lower_enum_values(enum_id, variant_idx, payload)
+	}
+
+	fn lower_expr_inner(&mut self, expr_id: ExprId) -> ValueId {
 		let expr = &self.ast[expr_id];
 		match &expr.kind {
 			ExprKind::Int(i) => self.emit_const(Tagged::tag_int(*i)),

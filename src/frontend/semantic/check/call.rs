@@ -29,9 +29,11 @@ impl Checker<'_> {
 
 		let fn_sym = *fn_sym;
 		let fn_name = self.sym_name(fn_sym);
-		let arg_types: Vec<TypeId> = args.iter().map(|&arg| self.check_expr(arg)).collect();
 
 		if let Some(builtin) = BuiltinFn::from_name(fn_name) {
+			for &arg in args {
+				self.check_expr(arg);
+			}
 			if args.len() != builtin.arity() {
 				self.errors.push(SemaError::BuiltinArityMismatch {
 					name: fn_name.to_string(),
@@ -44,7 +46,22 @@ impl Checker<'_> {
 			return TypeId::UNIT;
 		}
 
+		if fn_name == "Err" && self.resolve(fn_sym).is_none() && !self.env.fn_sigs.contains_key(&fn_sym)
+		{
+			for &arg in args {
+				self.check_expr(arg);
+			}
+			self.errors.push(SemaError::CannotInferFallibleConstructor {
+				constructor: "Err".to_string(),
+				span: call_span,
+			});
+			return TypeId::UNKNOWN;
+		}
+
 		let Some(sig) = self.env.fn_sigs.get(&fn_sym).cloned() else {
+			for &arg in args {
+				self.check_expr(arg);
+			}
 			self.errors.push(SemaError::UndefinedFunction {
 				name: fn_name.to_string(),
 				span: callee.span,
@@ -52,6 +69,14 @@ impl Checker<'_> {
 			return TypeId::UNKNOWN;
 		};
 
+		let arg_types: Vec<TypeId> = args
+			.iter()
+			.enumerate()
+			.map(|(idx, &arg)| match sig.params.get(idx) {
+				Some(&expected) => self.check_expr_expected(arg, expected),
+				None => self.check_expr(arg),
+			})
+			.collect();
 		self.verify_call_args(call_span, fn_name, &sig.params, sig.span, args, &arg_types);
 
 		self.call_targets[call_id] = Some(Callee::User(fn_sym));
@@ -89,9 +114,10 @@ impl Checker<'_> {
 			None
 		};
 
-		let arg_types: Vec<TypeId> = args.iter().map(|&arg| self.check_expr(arg)).collect();
-
 		let Some(target_ty) = target_ty else {
+			for &arg in args {
+				self.check_expr(arg);
+			}
 			self.errors.push(SemaError::UndefinedQualifier {
 				name: qual_str.to_string(),
 				span,
@@ -101,6 +127,7 @@ impl Checker<'_> {
 
 		if let Some(sig) = self.env.assoc_fns.get(&(target_ty, member)).cloned() {
 			let full_name = format!("{qual_str}::{member_str}");
+			let arg_types = self.check_args_expected(args, &sig.params);
 			self.verify_call_args(span, &full_name, &sig.params, sig.span, args, &arg_types);
 			self.call_targets[expr_id] = Some(Callee::AssocFn {
 				target_type: qualifier,
@@ -109,6 +136,9 @@ impl Checker<'_> {
 			return sig.ret_type;
 		}
 
+		for &arg in args {
+			self.check_expr(arg);
+		}
 		if self.env.inherent_methods.contains_key(&(target_ty, member)) {
 			self.errors.push(SemaError::InstanceMethodCalledAsAssoc {
 				qualifier: qual_str.to_string(),
@@ -134,23 +164,25 @@ impl Checker<'_> {
 	) -> TypeId {
 		let call_span = self.ast[call_id].span;
 		let recv_ty = self.check_expr(receiver);
-		let arg_types: Vec<TypeId> = args.iter().map(|&arg| self.check_expr(arg)).collect();
 		let method_name = self.sym_name(method);
 
 		// 1. Gradually typed (`Unknown`) receiver: unified dynamic duck dispatch.
 		if recv_ty == TypeId::UNKNOWN {
+			for &arg in args {
+				self.check_expr(arg);
+			}
 			self.call_targets[call_id] = Some(Callee::DuckMethod { method });
 			return TypeId::UNKNOWN;
 		}
 
 		// 2. Statically known `List[T]` intrinsic methods.
 		if let TypeKind::List(elem_ty) = self.env.types.kind(recv_ty) {
-			return self.check_list_method(call_id, call_span, elem_ty, method_name, args, &arg_types);
+			return self.check_list_method(call_id, call_span, elem_ty, method_name, args);
 		}
 
 		// 3. Dynamic dispatch on an interface-typed receiver (`s: Shape`).
 		if let TypeKind::Interface(iface_id) = self.env.types.kind(recv_ty) {
-			return self.check_interface_method(call_id, call_span, iface_id, method, args, &arg_types);
+			return self.check_interface_method(call_id, call_span, iface_id, method, args);
 		}
 
 		// 4. Static dispatch on concrete `Struct` or `Enum`.
@@ -158,9 +190,12 @@ impl Checker<'_> {
 			self.env.types.kind(recv_ty),
 			TypeKind::Struct(_) | TypeKind::Enum(_)
 		) {
-			return self.check_nominal_method(call_id, call_span, recv_ty, method, args, &arg_types);
+			return self.check_nominal_method(call_id, call_span, recv_ty, method, args);
 		}
 
+		for &arg in args {
+			self.check_expr(arg);
+		}
 		self.errors.push(SemaError::CannotCallMethodOnType {
 			method: method_name.to_string(),
 			ty: self.ty_name(recv_ty),
@@ -176,13 +211,15 @@ impl Checker<'_> {
 		elem_ty: TypeId,
 		method_name: &str,
 		args: &[ExprId],
-		arg_types: &[TypeId],
 	) -> TypeId {
 		let (intrinsic, ret_ty) = match method_name {
 			"len" => (IntrinsicMethod::ListLen, TypeId::INT),
 			"push" => (IntrinsicMethod::ListPush, TypeId::UNIT),
 			"pop" => (IntrinsicMethod::ListPop, elem_ty),
 			_ => {
+				for &arg in args {
+					self.check_expr(arg);
+				}
 				self.errors.push(SemaError::NoSuchListMethod {
 					method: method_name.to_string(),
 					span: call_span,
@@ -193,18 +230,24 @@ impl Checker<'_> {
 
 		let expected_args = intrinsic.arity() - 1;
 		if args.len() != expected_args {
+			for &arg in args {
+				self.check_expr(arg);
+			}
 			self.errors.push(SemaError::ListMethodArityMismatch {
 				method: method_name.to_string(),
 				expected: expected_args,
 				found: args.len(),
 				span: call_span,
 			});
-		} else if method_name == "push" && !self.env.is_assignable(elem_ty, arg_types[0]) {
-			self.errors.push(SemaError::ListPushTypeMismatch {
-				expected: self.ty_name(elem_ty),
-				found: self.ty_name(arg_types[0]),
-				span: self.ast[args[0]].span,
-			});
+		} else if method_name == "push" {
+			let arg_ty = self.check_expr_expected(args[0], elem_ty);
+			if !self.env.is_assignable(elem_ty, arg_ty) {
+				self.errors.push(SemaError::ListPushTypeMismatch {
+					expected: self.ty_name(elem_ty),
+					found: self.ty_name(arg_ty),
+					span: self.ast[args[0]].span,
+				});
+			}
 		}
 
 		self.call_targets[call_id] = Some(Callee::Method(intrinsic));
@@ -218,7 +261,6 @@ impl Checker<'_> {
 		iface_id: u32,
 		method: Symbol,
 		args: &[ExprId],
-		arg_types: &[TypeId],
 	) -> TypeId {
 		let Some((iface_name, iface_info)) = self
 			.env
@@ -233,6 +275,9 @@ impl Checker<'_> {
 		let iface_str = self.sym_name(iface_name);
 		let method_name = self.sym_name(method);
 		let Some(m_info) = iface_info.methods.get(&method) else {
+			for &arg in args {
+				self.check_expr(arg);
+			}
 			self.errors.push(SemaError::NoSuchInterfaceMethod {
 				method: method_name.to_string(),
 				interface: iface_str.to_string(),
@@ -241,13 +286,14 @@ impl Checker<'_> {
 			return TypeId::UNKNOWN;
 		};
 
+		let arg_types = self.check_args_expected(args, &m_info.params);
 		self.verify_call_args(
 			call_span,
 			method_name,
 			&m_info.params,
 			m_info.span,
 			args,
-			arg_types,
+			&arg_types,
 		);
 		self.call_targets[call_id] = Some(Callee::InterfaceMethod {
 			interface_id: iface_id,
@@ -264,7 +310,6 @@ impl Checker<'_> {
 		recv_ty: TypeId,
 		method: Symbol,
 		args: &[ExprId],
-		arg_types: &[TypeId],
 	) -> TypeId {
 		let method_name = self.sym_name(method);
 
@@ -277,13 +322,14 @@ impl Checker<'_> {
 				.find(|imp| imp.target_ty == recv_ty && imp.interface_name.is_none())
 				.map(|imp| imp.target_type)
 				.expect("inherent method must have an owning impl block");
+			let arg_types = self.check_args_expected(args, &sig.params);
 			self.verify_call_args(
 				call_span,
 				method_name,
 				&sig.params,
 				sig.span,
 				args,
-				arg_types,
+				&arg_types,
 			);
 			self.call_targets[call_id] = Some(Callee::StaticMethod {
 				target_type,
@@ -307,6 +353,9 @@ impl Checker<'_> {
 
 		match matches.as_slice() {
 			[] => {
+				for &arg in args {
+					self.check_expr(arg);
+				}
 				self.errors.push(SemaError::NoSuchMethod {
 					method: method_name.to_string(),
 					ty: self.ty_name(recv_ty),
@@ -316,13 +365,14 @@ impl Checker<'_> {
 			}
 			[imp] => {
 				let sig = &imp.methods[&method];
+				let arg_types = self.check_args_expected(args, &sig.params);
 				self.verify_call_args(
 					call_span,
 					method_name,
 					&sig.params,
 					sig.span,
 					args,
-					arg_types,
+					&arg_types,
 				);
 				self.call_targets[call_id] = Some(Callee::StaticMethod {
 					target_type: imp.target_type,
@@ -332,6 +382,9 @@ impl Checker<'_> {
 				sig.ret_type
 			}
 			many => {
+				for &arg in args {
+					self.check_expr(arg);
+				}
 				let ifaces: Vec<&str> = many
 					.iter()
 					.filter_map(|imp| imp.interface_name.map(|s| self.sym_name(s)))
@@ -345,6 +398,17 @@ impl Checker<'_> {
 				TypeId::UNKNOWN
 			}
 		}
+	}
+
+	fn check_args_expected(&mut self, args: &[ExprId], expected: &[TypeId]) -> Vec<TypeId> {
+		args
+			.iter()
+			.enumerate()
+			.map(|(idx, &arg)| match expected.get(idx) {
+				Some(&ty) => self.check_expr_expected(arg, ty),
+				None => self.check_expr(arg),
+			})
+			.collect()
 	}
 
 	fn verify_call_args(

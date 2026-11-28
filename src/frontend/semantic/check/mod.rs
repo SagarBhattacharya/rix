@@ -11,7 +11,9 @@ use crate::errors::SemaError;
 use crate::frontend::ast::{
 	AstRepo, ExprId, FnDecl, ItemKind, Param, Program, Span, StmtId, Symbol, TypeAnn,
 };
-use crate::frontend::semantic::check::types::{Callee, CheckedModule, TryKind, VarAccess};
+use crate::frontend::semantic::check::types::{
+	Callee, CheckedModule, ImplicitEnumCtor, TryKind, VarAccess,
+};
 use crate::frontend::semantic::collect::syms::{FnSigInfo, SymbolEnv};
 use crate::frontend::semantic::collect::types::{NominalKind, TypeId, resolve_type_ann};
 
@@ -31,6 +33,8 @@ pub(super) struct Checker<'a> {
 	pub call_targets: TiVec<ExprId, Option<Callee>>,
 	pub exhaustive_matches: TiVec<ExprId, bool>,
 	pub try_kinds: TiVec<ExprId, Option<TryKind>>,
+	pub implicit_enum_ctors: TiVec<ExprId, Option<ImplicitEnumCtor>>,
+	pub implicit_return_ctors: TiVec<StmtId, Option<ImplicitEnumCtor>>,
 	pub errors: Vec<SemaError>,
 	scopes: Vec<FxHashMap<Symbol, LocalBinding>>,
 	pub self_ty: Option<TypeId>,
@@ -52,6 +56,8 @@ impl<'a> Checker<'a> {
 			call_targets: ti_vec![None; exprs],
 			exhaustive_matches: ti_vec![false; exprs],
 			try_kinds: ti_vec![None; exprs],
+			implicit_enum_ctors: ti_vec![None; exprs],
+			implicit_return_ctors: ti_vec![None; stmts],
 			errors: Vec::new(),
 			scopes: vec![FxHashMap::default()],
 			self_ty: None,
@@ -107,6 +113,8 @@ impl<'a> Checker<'a> {
 			call_targets: self.call_targets,
 			exhaustive_matches: self.exhaustive_matches,
 			try_kinds: self.try_kinds,
+			implicit_enum_ctors: self.implicit_enum_ctors,
+			implicit_return_ctors: self.implicit_return_ctors,
 		};
 		(checked, self.errors)
 	}
@@ -235,7 +243,17 @@ impl<'a> Checker<'a> {
 			self.bind(*name, LocalBinding::Immutable { ty, span: *span });
 		}
 
-		self.check_block(&decl.body);
+		let body_ty = self.check_block_expected(&decl.body, sig.ret_type);
+		if decl.body.tail_expr.is_some() && !self.env.is_assignable(sig.ret_type, body_ty) {
+			self.errors.push(SemaError::TypeMismatch {
+				expected: self.ty_name(sig.ret_type),
+				found: self.ty_name(body_ty),
+				span: decl
+					.body
+					.tail_expr
+					.map_or(decl.body.span, |e| self.ast[e].span),
+			});
+		}
 		self.pop_scope();
 		self.current_ret_ty = prev_ret;
 		self.self_ty = prev_self;

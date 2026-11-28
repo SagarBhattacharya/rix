@@ -5,6 +5,7 @@
 // expect: ok:none
 // expect: db:down
 // expect: ready:ok
+// expect: ready:err
 
 enum DbErr {
   NotConnected,
@@ -18,47 +19,46 @@ struct User {
 
 fn find_user(id: Int) -> User? {
   if id == 1 {
-    Option::Some(User { name: "alice", score: 90 })
+    User { name: "alice", score: 90 }
   } else {
-    Option::None
+    None
   }
 }
 
 fn user_summary(id: Int) -> Str? {
   final u = find_user(id)?;
-  Option::Some("${u.name}:${u.score}")
+  final summary: Str? = "${u.name}:${u.score}";
+  summary
 }
 
 fn parse_port(port: Int) -> Int throws DbErr {
   if port > 0 && port <= 65535 {
-    Result::Ok(port)
+    port
   } else {
-    Result::Err(DbErr::BadInput("bad-port"))
+    Err(DbErr::BadInput("bad-port"))
   }
 }
 
 fn format_port(port: Int) -> Str throws DbErr {
   final valid = parse_port(port)?;
-  Result::Ok("port:${valid}")
+  "port:${valid}"
 }
 
 fn lookup_optional_user(connected: Bool, id: Int) -> User? throws DbErr {
   if !connected {
-    return Result::Err(DbErr::NotConnected);
+    return Err(DbErr::NotConnected);
   }
-  Result::Ok(find_user(id))
+  find_user(id)
 }
 
 fn ping(connected: Bool) throws DbErr {
   if !connected {
-    return Result::Err(DbErr::NotConnected);
+    return Err(DbErr::NotConnected);
   }
-  Result::Ok({})
 }
 
 fn check_ping(connected: Bool) throws DbErr {
   ping(connected)?;
-  Result::Ok({})
 }
 
 fn main() {
@@ -99,6 +99,10 @@ fn main() {
 
   match check_ping(true) {
     Result::Ok(_) => print("ready:ok"),
+    Result::Err(_) => print("ready:err"),
+  }
+  match check_ping(false) {
+    Result::Ok(_) => print("ready:unexpected"),
     Result::Err(_) => print("ready:err"),
   }
 }

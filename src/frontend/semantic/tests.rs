@@ -1,6 +1,8 @@
 use crate::errors::{DiagBag, SemaError};
 use crate::frontend::ast::{ExprId, ExprKind, ItemKind, Span, StmtKind};
-use crate::frontend::semantic::check::types::{Callee, CheckedModule, TryKind, VarAccess};
+use crate::frontend::semantic::check::types::{
+	Callee, CheckedModule, ImplicitEnumCtor, TryKind, VarAccess,
+};
 use crate::frontend::{ParsedUnit, parse_source, semantic};
 
 fn analyze_ok(src: &str) -> (ParsedUnit, CheckedModule) {
@@ -48,6 +50,23 @@ fn analyze_sema_errors(src: &str) -> Vec<SemaError> {
 
 fn span_slice(src: &str, span: Span) -> &str {
 	&src[span.start as usize..span.end as usize]
+}
+
+fn find_fn<'a>(parsed: &'a ParsedUnit, name: &str) -> &'a crate::frontend::ast::FnDecl {
+	let item = parsed
+		.program
+		.items
+		.iter()
+		.copied()
+		.find(|&item| match &parsed.ast[item].kind {
+			ItemKind::Fn(decl) => parsed.ast.resolve(decl.name) == name,
+			_ => false,
+		})
+		.expect("function should exist");
+	let ItemKind::Fn(decl) = &parsed.ast[item].kind else {
+		unreachable!()
+	};
+	decl
 }
 
 #[test]
@@ -486,22 +505,22 @@ fn checks_option_and_result_constructors_patterns_and_exhaustiveness() {
 #[test]
 fn validates_try_operator_propagation_and_records_try_kinds() {
 	let (parsed, checked) = analyze_ok(
-		r#"                                                                                                                                       
-			fn find_num(ok: Bool) -> Int? {                                                                                                           
-				if ok { Option::Some(21) } else { Option::None }                                                                                          
-			}                                                                                                                                         
-			fn double_opt(ok: Bool) -> Int? {                                                                                                         
-				final n = find_num(ok)?;                                                                                                                  
-				Option::Some(n * 2)                                                                                                                       
-			}                                                                                                                                         
-			fn parse_num(ok: Bool) -> Int throws Str {                                                                                                
-				if ok { Result::Ok(10) } else { Result::Err("bad") }                                                                                      
-			}                                                                                                                                         
-			fn bump_res(ok: Bool) -> Int? throws Str {                                                                                                
-				final n = parse_num(ok)?;                                                                                                                 
-				Result::Ok(Option::Some(n + 1))                                                                                                           
-			}                                                                                                                                         
-			fn main() {}                                                                                                                              
+		r#"
+			fn find_num(ok: Bool) -> Int? {
+				if ok { Option::Some(21) } else { Option::None }
+			}
+			fn double_opt(ok: Bool) -> Int? {
+				final n = find_num(ok)?;
+				Option::Some(n * 2)
+			}
+			fn parse_num(ok: Bool) -> Int throws Str {
+				if ok { Result::Ok(10) } else { Result::Err("bad") }
+			}
+			fn bump_res(ok: Bool) -> Int? throws Str {
+				final n = parse_num(ok)?;
+				Result::Ok(Option::Some(n + 1))
+			}
+			fn main() {}
 		"#,
 	);
 
@@ -549,4 +568,181 @@ fn validates_try_operator_propagation_and_records_try_kinds() {
 		SemaError::TryErrorMismatch { expected, found, .. }
 			if expected == "Int" && found == "Str"
 	));
+}
+
+#[test]
+fn applies_contextual_option_and_result_return_sugar() {
+	let (parsed, checked) = analyze_ok(
+		r#"
+			struct User { name: Str }
+
+			fn maybe_user(found: Bool) -> User? {
+				if found { User { name: "Rix" } } else { None }
+			}
+
+			fn parse_port(port: Int) -> Int throws Str {
+				if port > 0 { port } else { Err("bad port") }
+			}
+
+			struct Wrapper { user: User? }
+			fn accept(user: User?) {}
+			fn other_contexts() {
+				final maybe: User? = User { name: "Rix" };
+				final wrapper = Wrapper { user: User { name: "Rix" } };
+				accept(User { name: "Rix" });
+				final users: List[User?] = [User { name: "Rix" }];
+			}
+			fn nested_none() -> User? throws Str { Result::Ok(None) }
+
+			fn main() {}
+		"#,
+	);
+	let maybe = find_fn(&parsed, "maybe_user");
+	let ExprKind::If {
+		then_branch,
+		else_branch: Some(none_expr),
+		..
+	} = &parsed.ast[maybe.body.tail_expr.unwrap()].kind
+	else {
+		panic!("expected if expression");
+	};
+	let Some(user_expr) = then_branch.tail_expr else {
+		panic!("expected user expression");
+	};
+	assert_eq!(
+		checked.implicit_enum_ctors[user_expr],
+		Some(ImplicitEnumCtor::OptionSome)
+	);
+	let ExprKind::Block(none_block) = &parsed.ast[*none_expr].kind else {
+		panic!("expected else block");
+	};
+	let Some(none_value) = none_block.tail_expr else {
+		panic!("expected None expression");
+	};
+	assert_eq!(
+		checked.implicit_enum_ctors[none_value],
+		Some(ImplicitEnumCtor::OptionNone)
+	);
+
+	let parse = find_fn(&parsed, "parse_port");
+	let ExprKind::If {
+		then_branch,
+		else_branch: Some(err_expr),
+		..
+	} = &parsed.ast[parse.body.tail_expr.unwrap()].kind
+	else {
+		panic!("expected if expression");
+	};
+	let Some(port_expr) = then_branch.tail_expr else {
+		panic!("expected success expression");
+	};
+	assert_eq!(
+		checked.implicit_enum_ctors[port_expr],
+		Some(ImplicitEnumCtor::ResultOk)
+	);
+	let ExprKind::Block(err_block) = &parsed.ast[*err_expr].kind else {
+		panic!("expected else block");
+	};
+	let Some(err_value) = err_block.tail_expr else {
+		panic!("expected Err expression");
+	};
+	assert_eq!(
+		checked.implicit_enum_ctors[err_value],
+		Some(ImplicitEnumCtor::ResultErr)
+	);
+
+	let other = find_fn(&parsed, "other_contexts");
+	let StmtKind::VarDecl { init, .. } = parsed.ast[other.body.stmts[0]].kind else {
+		panic!("expected typed local");
+	};
+	assert_eq!(
+		checked.implicit_enum_ctors[init],
+		Some(ImplicitEnumCtor::OptionSome)
+	);
+	let StmtKind::VarDecl { init, .. } = parsed.ast[other.body.stmts[1]].kind else {
+		panic!("expected struct local");
+	};
+	let ExprKind::StructInit { fields, .. } = &parsed.ast[init].kind else {
+		panic!("expected struct initializer");
+	};
+	assert_eq!(
+		checked.implicit_enum_ctors[fields[0].value],
+		Some(ImplicitEnumCtor::OptionSome)
+	);
+	let StmtKind::Expr(call) = parsed.ast[other.body.stmts[2]].kind else {
+		panic!("expected function call statement");
+	};
+	let ExprKind::Call { args, .. } = &parsed.ast[call].kind else {
+		panic!("expected direct call");
+	};
+	assert_eq!(
+		checked.implicit_enum_ctors[args[0]],
+		Some(ImplicitEnumCtor::OptionSome)
+	);
+	let StmtKind::VarDecl { init, .. } = parsed.ast[other.body.stmts[3]].kind else {
+		panic!("expected list local");
+	};
+	let ExprKind::List(items) = &parsed.ast[init].kind else {
+		panic!("expected list literal");
+	};
+	assert_eq!(
+		checked.implicit_enum_ctors[items[0]],
+		Some(ImplicitEnumCtor::OptionSome)
+	);
+
+	let nested = find_fn(&parsed, "nested_none");
+	let ExprKind::PathCall { args, .. } =
+		&parsed.ast[nested.body.tail_expr.expect("expected result constructor")].kind
+	else {
+		panic!("expected Result::Ok constructor");
+	};
+	assert_eq!(
+		checked.implicit_enum_ctors[args[0]],
+		Some(ImplicitEnumCtor::OptionNone)
+	);
+}
+
+#[test]
+fn requires_an_expected_type_for_bare_none_and_err() {
+	let errors = analyze_sema_errors(
+		r#"
+			fn no_option_context() { None }
+			fn no_result_context() { Err("failure") }
+			fn main() {}
+		"#,
+	);
+	assert_eq!(errors.len(), 2);
+	assert!(
+		errors
+			.iter()
+			.all(|err| matches!(err, SemaError::CannotInferFallibleConstructor { .. }))
+	);
+}
+
+#[test]
+fn lifts_unit_fallthrough_in_result_functions() {
+	let (parsed, checked) = analyze_ok(
+		r#"
+		fn implicit_fallthrough(fail: Bool) throws Str {
+			if fail {
+				return Err("failure");
+			}
+		}
+
+		fn empty_fallthrough() throws Str {}
+		fn main() {}
+	"#,
+	);
+	let implicit = find_fn(&parsed, "implicit_fallthrough");
+	let tail = implicit
+		.body
+		.tail_expr
+		.expect("expected final if expression");
+	assert_eq!(
+		checked.implicit_enum_ctors[tail],
+		Some(ImplicitEnumCtor::ResultOk)
+	);
+
+	let empty = find_fn(&parsed, "empty_fallthrough");
+	assert!(empty.body.tail_expr.is_none());
 }

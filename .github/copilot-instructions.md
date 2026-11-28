@@ -42,6 +42,7 @@ The compilation stages are:
 - Heap objects begin with a 64-bit header (`rix-abi/src/heap.rs`): 8-bit kind, 24-bit variant/type field, and 32-bit auxiliary field. Struct and enum payloads use inline `Tagged` slots; lists keep growable-buffer metadata in `RixList`.
 - `Option[T]` is represented by enum ID 0 (`Some` variant 0, `None` variant 1); `Result[T, E]` uses enum ID 1 (`Ok` variant 0, `Err` variant 1). User enum IDs begin after these reserved IDs.
 - Optional types use `T?`; fallible returns use `T throws E`. Postfix `?` unwraps success or returns the failure value from the enclosing compatible function.
+- Expected optional/result types allow plain success values to be wrapped as `Some`/`Ok`; `None` and `Err(value)` require contextual types.
 - Method dispatch priority is: `Unknown` receiver via duck lookup; list receiver via intrinsic methods; interface receiver via itable; concrete struct/enum receiver via static resolution. Inherent methods take priority over interface methods; ambiguous interface methods are errors.
 - Static and gradual values share the tagged runtime representation. Preserve this ABI unless a change explicitly updates compiler, runtime, and ABI together.
 

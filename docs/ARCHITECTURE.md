@@ -15,6 +15,8 @@ The compiler and runtime are split across three workspace crates:
 
 `ParsedUnit` owns the arena AST and program. Semantic analysis collects declarations before checking uses; the checked module keeps inferred types, call targets, and other metadata in side tables. The backend lowers this result to SSA before emitting QBE IL.
 
+Expected types guide implicit `Some`/`Ok` wrapping and resolve bare `None` or `Err(value)`. The wrappers are recorded by semantic analysis and lowered to the existing enum representation.
+
 ## Runtime representation
 
 Every value is a 64-bit `Tagged` word (`rix-abi/src/tag.rs`):

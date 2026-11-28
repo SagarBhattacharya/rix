@@ -2,7 +2,7 @@
 
 Rix is an experimental, statically and gradually typed language compiled to native code. The Rust compiler lowers `.rix` programs through a typed SSA IR to [QBE](https://c9x.me/compile/) and links them with the `rix-rt` runtime. Language features and interfaces may change.
 
-The compiler supports optional type annotations, structs, enums and exhaustive `match`, growable lists, interfaces, inherent methods, and dynamic dispatch. Functions can return optional values (`T?`) or fallible results (`T throws E`); postfix `?` propagates failures. Values share a 64-bit tagged representation.
+The compiler supports optional type annotations, structs, enums and exhaustive `match`, growable lists, interfaces, inherent methods, and dynamic dispatch. Functions can return optional values (`T?`) or fallible results (`T throws E`); postfix `?` propagates failures. In a context with a known optional or result type, plain success values are wrapped automatically; `None` and `Err(value)` need that type context. Values share a 64-bit tagged representation.
 
 ## Prerequisites
 

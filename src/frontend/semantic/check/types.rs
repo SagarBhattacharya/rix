@@ -19,6 +19,14 @@ pub enum TryKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImplicitEnumCtor {
+	OptionSome,
+	OptionNone,
+	ResultOk,
+	ResultErr,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Callee {
 	User(Symbol),
 	Builtin(BuiltinFn),
@@ -61,6 +69,8 @@ pub struct CheckedModule {
 	pub call_targets: TiVec<ExprId, Option<Callee>>,
 	pub exhaustive_matches: TiVec<ExprId, bool>,
 	pub try_kinds: TiVec<ExprId, Option<TryKind>>,
+	pub implicit_enum_ctors: TiVec<ExprId, Option<ImplicitEnumCtor>>,
+	pub implicit_return_ctors: TiVec<StmtId, Option<ImplicitEnumCtor>>,
 }
 
 impl CheckedModule {
@@ -76,6 +86,8 @@ impl CheckedModule {
 			call_targets: ti_vec![None; exprs],
 			exhaustive_matches: ti_vec![false; exprs],
 			try_kinds: ti_vec![None; exprs],
+			implicit_enum_ctors: ti_vec![None; exprs],
+			implicit_return_ctors: ti_vec![None; stmts],
 		}
 	}
 

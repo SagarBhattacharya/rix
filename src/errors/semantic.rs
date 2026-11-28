@@ -194,6 +194,9 @@ pub enum SemaError {
 		span: Span,
 	},
 
+	#[error("cannot infer the type of `{constructor}` without an expected Option or Result type")]
+	CannotInferFallibleConstructor { constructor: String, span: Span },
+
 	#[error("cannot assign `{found}` to variable `{name}` of type `{expected}`")]
 	AssignVarTypeMismatch {
 		name: String,
@@ -594,6 +597,7 @@ impl From<SemaError> for Diagnostic {
 			| SemaError::UnknownType { span, .. }
 			| SemaError::UnexpectedTypeArgs { span, .. }
 			| SemaError::TypeMismatch { span, .. }
+			| SemaError::CannotInferFallibleConstructor { span, .. }
 			| SemaError::AssignVarTypeMismatch { span, .. }
 			| SemaError::AssignFieldTypeMismatch { span, .. }
 			| SemaError::AssignIndexTypeMismatch { span, .. }

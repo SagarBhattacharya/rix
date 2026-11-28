@@ -6,12 +6,16 @@ use crate::frontend::semantic::collect::types::{TypeId, TypeKind};
 
 impl Checker<'_> {
 	pub(super) fn check_block(&mut self, block: &Block) -> TypeId {
+		self.check_block_expected(block, TypeId::UNKNOWN)
+	}
+
+	pub(super) fn check_block_expected(&mut self, block: &Block, expected: TypeId) -> TypeId {
 		self.push_scope();
 		for &stmt_id in &block.stmts {
 			self.check_stmt(stmt_id);
 		}
 		let tail_ty = match block.tail_expr {
-			Some(expr_id) => self.check_expr(expr_id),
+			Some(expr_id) => self.check_expr_expected(expr_id, expected),
 			None => TypeId::UNIT,
 		};
 		self.pop_scope();
@@ -27,20 +31,20 @@ impl Checker<'_> {
 				type_ann,
 				init,
 			} => {
-				let init_ty = self.check_expr(*init);
 				let declared_ty = match type_ann {
 					Some(ann) => {
-						let ann_ty = self.resolve_ann(ann);
-						if !self.env.is_assignable(ann_ty, init_ty) {
+						let expected = self.resolve_ann(ann);
+						let actual = self.check_expr_expected(*init, expected);
+						if !self.env.is_assignable(expected, actual) {
 							self.errors.push(SemaError::TypeMismatch {
-								expected: self.ty_name(ann_ty),
-								found: self.ty_name(init_ty),
+								expected: self.ty_name(expected),
+								found: self.ty_name(actual),
 								span: self.ast[*init].span,
 							});
 						}
-						ann_ty
+						expected
 					}
-					None => init_ty,
+					None => self.check_expr(*init),
 				};
 
 				if let Some(prev) = self.current_binding(*name) {
@@ -88,7 +92,33 @@ impl Checker<'_> {
 
 			StmtKind::Return(expr_opt) => {
 				if let Some(expr_id) = expr_opt {
-					self.check_expr(*expr_id);
+					let actual = self.check_expr_expected(*expr_id, self.current_ret_ty);
+					if !self.env.is_assignable(self.current_ret_ty, actual) {
+						self.errors.push(SemaError::TypeMismatch {
+							expected: self.ty_name(self.current_ret_ty),
+							found: self.ty_name(actual),
+							span: self.ast[*expr_id].span,
+						});
+					}
+				} else {
+					let ctor = match self.env.types.kind(self.current_ret_ty) {
+						TypeKind::Option(inner) if self.env.is_assignable(inner, TypeId::UNIT) => {
+							Some(crate::frontend::semantic::check::types::ImplicitEnumCtor::OptionSome)
+						}
+						TypeKind::Result { ok, .. } if self.env.is_assignable(ok, TypeId::UNIT) => {
+							Some(crate::frontend::semantic::check::types::ImplicitEnumCtor::ResultOk)
+						}
+						_ => None,
+					};
+					if let Some(ctor) = ctor {
+						self.implicit_return_ctors[stmt_id] = Some(ctor);
+					} else if !self.env.is_assignable(self.current_ret_ty, TypeId::UNIT) {
+						self.errors.push(SemaError::TypeMismatch {
+							expected: self.ty_name(self.current_ret_ty),
+							found: self.ty_name(TypeId::UNIT),
+							span: stmt.span,
+						});
+					}
 				}
 			}
 
@@ -158,8 +188,7 @@ impl Checker<'_> {
 		}
 	}
 
-	fn check_assign(&mut self, target_id: ExprId, _op: AssignOp, value_id: ExprId) {
-		let val_ty = self.check_expr(value_id);
+	fn check_assign(&mut self, target_id: ExprId, op: AssignOp, value_id: ExprId) {
 		let target = &self.ast[target_id];
 
 		match &target.kind {
@@ -167,6 +196,11 @@ impl Checker<'_> {
 				Some(LocalBinding::Mutable { ty, .. }) => {
 					self.record_ident_access(target_id, VarAccess::Mutable);
 					self.expr_types[target_id] = ty;
+					let val_ty = if op == AssignOp::Assign {
+						self.check_expr_expected(value_id, ty)
+					} else {
+						self.check_expr(value_id)
+					};
 					if !self.env.is_assignable(ty, val_ty) {
 						self.errors.push(SemaError::AssignVarTypeMismatch {
 							name: self.sym_name(*name).to_string(),
@@ -177,14 +211,18 @@ impl Checker<'_> {
 					}
 				}
 				Some(LocalBinding::Immutable { span, .. }) => {
+					self.check_expr(value_id);
 					self.errors.push(SemaError::AssignToFinal {
 						name: self.sym_name(*name).to_string(),
 						span: target.span,
 						declared_at: span,
 					});
 				}
-				Some(LocalBinding::Poisoned) => {}
+				Some(LocalBinding::Poisoned) => {
+					self.check_expr(value_id);
+				}
 				None => {
+					self.check_expr(value_id);
 					self.errors.push(SemaError::UndefinedVariable {
 						name: self.sym_name(*name).to_string(),
 						span: target.span,
@@ -194,6 +232,11 @@ impl Checker<'_> {
 
 			ExprKind::FieldAccess { .. } => {
 				let field_ty = self.check_expr(target_id);
+				let val_ty = if op == AssignOp::Assign {
+					self.check_expr_expected(value_id, field_ty)
+				} else {
+					self.check_expr(value_id)
+				};
 				if !self.env.is_assignable(field_ty, val_ty) {
 					self.errors.push(SemaError::AssignFieldTypeMismatch {
 						expected: self.ty_name(field_ty),
@@ -206,6 +249,11 @@ impl Checker<'_> {
 			ExprKind::Index { object, index } => {
 				let elem_ty = self.check_index(target.span, *object, *index);
 				self.expr_types[target_id] = elem_ty;
+				let val_ty = if op == AssignOp::Assign {
+					self.check_expr_expected(value_id, elem_ty)
+				} else {
+					self.check_expr(value_id)
+				};
 				if !self.env.is_assignable(elem_ty, val_ty) {
 					self.errors.push(SemaError::AssignIndexTypeMismatch {
 						expected: self.ty_name(elem_ty),
@@ -217,6 +265,7 @@ impl Checker<'_> {
 
 			_ => {
 				self.check_expr(target_id);
+				self.check_expr(value_id);
 			}
 		}
 	}

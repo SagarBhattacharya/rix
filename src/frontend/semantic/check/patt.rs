@@ -59,7 +59,7 @@ impl Checker<'_> {
 					});
 				}
 				for (&expr_id, &expected) in exprs.iter().zip(expected_tys) {
-					let actual = self.check_expr(expr_id);
+					let actual = self.check_expr_expected(expr_id, expected);
 					if !self.env.is_assignable(expected, actual) {
 						self.errors.push(SemaError::EnumTuplePayloadTypeMismatch {
 							expected: self.ty_name(expected),
@@ -201,9 +201,9 @@ impl Checker<'_> {
 		let mut seen = FxHashSet::with_capacity_and_hasher(inits.len(), Default::default());
 
 		for init in inits {
-			let val_ty = self.check_expr(init.value);
 			let field_str = self.sym_name(init.name);
 			let Some(&expected_ty) = declared.get(&init.name) else {
+				self.check_expr(init.value);
 				self.errors.push(SemaError::UnknownVariantField {
 					enum_name: enum_str.to_string(),
 					variant: var_str.to_string(),
@@ -212,6 +212,7 @@ impl Checker<'_> {
 				});
 				continue;
 			};
+			let val_ty = self.check_expr_expected(init.value, expected_ty);
 			if !seen.insert(init.name) {
 				self.errors.push(SemaError::DuplicateVariantFieldInit {
 					field: field_str.to_string(),
@@ -250,6 +251,16 @@ impl Checker<'_> {
 		scrutinee: ExprId,
 		arms: &[MatchArm],
 	) -> TypeId {
+		self.check_match_expected(match_id, scrutinee, arms, None)
+	}
+
+	pub(super) fn check_match_expected(
+		&mut self,
+		match_id: ExprId,
+		scrutinee: ExprId,
+		arms: &[MatchArm],
+		expected: Option<TypeId>,
+	) -> TypeId {
 		let match_span = self.ast[match_id].span;
 		let scrutinee_ty = self.check_expr(scrutinee);
 
@@ -262,8 +273,21 @@ impl Checker<'_> {
 		for arm in arms {
 			self.push_scope();
 			self.check_pattern(arm.pattern, scrutinee_ty);
-			let body_ty = self.check_expr(arm.body);
+			let body_ty = match expected {
+				Some(ty) => self.check_expr_expected(arm.body, ty),
+				None => self.check_expr(arm.body),
+			};
 			self.pop_scope();
+
+			if let Some(expected) = expected
+				&& !self.env.is_assignable(expected, body_ty)
+			{
+				self.errors.push(SemaError::TypeMismatch {
+					expected: self.ty_name(expected),
+					found: self.ty_name(body_ty),
+					span: self.ast[arm.body].span,
+				});
+			}
 
 			unified_body_ty = Some(match unified_body_ty {
 				None => body_ty,
@@ -274,7 +298,7 @@ impl Checker<'_> {
 		let exhaustive = self.verify_exhaustiveness(match_span, scrutinee_ty, arms);
 		self.exhaustive_matches[match_id] = exhaustive;
 
-		unified_body_ty.unwrap_or(TypeId::UNKNOWN)
+		expected.unwrap_or_else(|| unified_body_ty.unwrap_or(TypeId::UNKNOWN))
 	}
 
 	fn check_pattern(&mut self, pattern_id: PatternId, expected_ty: TypeId) {

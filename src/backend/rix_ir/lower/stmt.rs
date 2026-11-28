@@ -37,7 +37,13 @@ impl RixProcedureBuilder<'_> {
 			StmtKind::Return(expr) => {
 				let val = match expr {
 					Some(e) => self.lower_expr(*e),
-					None => self.emit_const(Tagged::UNIT),
+					None => {
+						let unit = self.emit_const(Tagged::UNIT);
+						match self.resolved.implicit_return_ctors[stmt_id] {
+							Some(ctor) => self.lower_implicit_enum_values(ctor, vec![unit]),
+							None => unit,
+						}
+					}
 				};
 				self.seal_block(RixTerm::Return(val));
 			}
