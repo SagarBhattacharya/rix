@@ -7,8 +7,8 @@ use crate::backend::rix_ir::utils::scope::ScopeManager;
 use crate::backend::rix_ir::{
 	BlockId, RixBasicBlock, RixInstr, RixModule, RixPhi, RixProcedure, RixTerm, ValueId,
 };
-use crate::frontend::ast::{AstRepo, Symbol};
-use crate::frontend::semantic::check::types::CheckedModule;
+use crate::parser::ast::{AstRepo, Symbol};
+use crate::semantic::check::types::CheckedModule;
 
 pub struct RixProcedureBuilder<'a> {
 	pub(super) ast: &'a AstRepo,

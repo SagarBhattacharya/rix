@@ -1,6 +1,6 @@
-use thiserror::Error;
 use crate::diagnostics::bag::Diagnostic;
-use crate::frontend::ast::Span;
+use crate::parser::ast::Span;
+use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ParseError {

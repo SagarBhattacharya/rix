@@ -1,8 +1,8 @@
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::{IrBinOp, RixInstr, RixPhi, RixTerm, ValueId};
-use crate::frontend::ast::{Block, ExprId, Symbol};
-use crate::frontend::semantic::check::types::TryKind;
-use crate::frontend::semantic::collect::types::{OPTION_ENUM_ID, RESULT_ENUM_ID};
+use crate::parser::ast::{Block, ExprId, Symbol};
+use crate::semantic::check::types::TryKind;
+use crate::semantic::collect::types::{OPTION_ENUM_ID, RESULT_ENUM_ID};
 use rix_abi::{InternalFn, IntrinsicMethod, Tagged};
 
 impl RixProcedureBuilder<'_> {

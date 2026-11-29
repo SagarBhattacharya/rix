@@ -4,8 +4,9 @@ use std::process::Command;
 
 use rix::backend::codegen::emit_qbe;
 use rix::backend::rix_ir::lower::RixModuleBuilder;
-use rix::diagnostics::DiagBag;
-use rix::frontend::{parse_source, semantic};
+use rix::diagnostics::{DiagBag, FileId, SourceBuffer};
+use rix::parser::parse_file;
+use rix::semantic;
 
 #[test]
 fn run_all_examples() {
@@ -84,7 +85,8 @@ fn build_runtime_lib(manifest_dir: &Path) -> PathBuf {
 
 fn compile_example(work_dir: &Path, runtime_lib: &Path, slug: &str, src: &str) -> PathBuf {
 	let mut diag = DiagBag::new();
-	let parsed = parse_source(src, &mut diag);
+	let buf = SourceBuffer::from_str(src);
+	let parsed = parse_file(FileId(0), &buf, &mut diag);
 	let checked = semantic::analyze(&parsed, &mut diag);
 
 	assert!(

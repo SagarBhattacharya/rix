@@ -3,11 +3,11 @@ use rix_abi::{HeapKind, Mangler};
 use crate::FxIndexSet;
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::{ItableLayout, RixModule, RixProcedure, RixTerm};
-use crate::frontend::ParsedUnit;
-use crate::frontend::ast::{AstRepo, FnDecl, ItemKind, Param, Symbol};
-use crate::frontend::semantic::check::types::CheckedModule;
-use crate::frontend::semantic::collect::syms::ImplInfo;
-use crate::frontend::semantic::collect::types::{OPTION_ENUM_ID, RESULT_ENUM_ID, TypeId, TypeKind};
+use crate::parser::ParsedUnit;
+use crate::parser::ast::{AstRepo, FnDecl, ItemKind, Param, Symbol};
+use crate::semantic::check::types::CheckedModule;
+use crate::semantic::collect::syms::ImplInfo;
+use crate::semantic::collect::types::{OPTION_ENUM_ID, RESULT_ENUM_ID, TypeId, TypeKind};
 
 mod ctrl;
 mod expr;

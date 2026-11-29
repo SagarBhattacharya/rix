@@ -1,5 +1,5 @@
 use crate::backend::rix_ir::{SlotId, ValueId};
-use crate::frontend::ast::Symbol;
+use crate::parser::ast::Symbol;
 use rustc_hash::FxHashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

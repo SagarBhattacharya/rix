@@ -8,8 +8,9 @@ use thiserror::Error;
 
 use rix::backend::codegen::emit_qbe;
 use rix::backend::rix_ir::lower::RixModuleBuilder;
-use rix::diagnostics::{render_diagnostics, SourceMap, DiagBag};
-use rix::frontend::{parse_source, semantic};
+use rix::diagnostics::{DiagBag, SourceMap, render_diagnostics};
+use rix::parser::parse_file;
+use rix::semantic;
 
 #[derive(CliParser)]
 #[command(name = "rix", about = "The rix programming language compiler")]
@@ -155,8 +156,8 @@ fn compile_source(
 	let mut diag = DiagBag::new();
 	diag.set_current_file(file_id);
 
-	let src = sources.buffer(file_id).as_str();
-	let parsed = parse_source(src, &mut diag);
+	let src = sources.buffer(file_id);
+	let parsed = parse_file(file_id, src, &mut diag);
 	let checked = semantic::analyze(&parsed, &mut diag);
 
 	if diag.has_errors() {

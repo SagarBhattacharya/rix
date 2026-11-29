@@ -3,11 +3,11 @@ use rustc_hash::FxHashMap;
 
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::{BlockId, IrBinOp, RixInstr, RixPhi, RixTerm, ValueId};
-use crate::frontend::ast::{
+use crate::parser::ast::{
 	EnumInitPayload, EnumPatternPayload, ExprId, MatchArm, PatternId, PatternKind, Symbol,
 };
-use crate::frontend::semantic::collect::syms::VariantShape;
-use crate::frontend::semantic::collect::types::{OPTION_ENUM_ID, RESULT_ENUM_ID};
+use crate::semantic::collect::syms::VariantShape;
+use crate::semantic::collect::types::{OPTION_ENUM_ID, RESULT_ENUM_ID};
 
 impl RixProcedureBuilder<'_> {
 	pub(super) fn lower_enum_init(
