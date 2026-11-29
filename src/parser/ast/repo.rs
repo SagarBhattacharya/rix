@@ -1,5 +1,6 @@
 use lasso::{Rodeo, Spur};
 use std::ops::Index;
+use std::sync::Arc;
 use typed_index_collections::TiVec;
 
 use crate::parser::ast::{Expr, ExprKind, Item, ItemKind, Pattern, PatternKind, Stmt, StmtKind};
@@ -63,7 +64,7 @@ define_node_id!(PatternId);
 
 #[derive(Debug, Default, Clone)]
 pub struct AstRepo {
-	interner: Rodeo,
+	interner: Option<Arc<Rodeo>>,
 	items: TiVec<ItemId, Item>,
 	stmts: TiVec<StmtId, Stmt>,
 	exprs: TiVec<ExprId, Expr>,
@@ -75,19 +76,23 @@ impl AstRepo {
 		Self::default()
 	}
 
-	#[inline]
-	pub fn intern(&mut self, text: impl AsRef<str>) -> Symbol {
-		self.interner.get_or_intern(text)
+	/// Attaches the frozen interner once parsing completes.
+	pub fn attach_interner(&mut self, interner: Arc<Rodeo>) {
+		self.interner = Some(interner);
 	}
 
 	#[inline]
 	pub fn lookup(&self, text: impl AsRef<str>) -> Option<Symbol> {
-		self.interner.get(text)
+		self.interner.as_ref()?.get(text)
 	}
 
 	#[inline]
 	pub fn resolve(&self, sym: Symbol) -> &str {
-		self.interner.resolve(&sym)
+		self
+			.interner
+			.as_ref()
+			.expect("interner must be attached before resolving symbols")
+			.resolve(&sym)
 	}
 
 	#[inline]

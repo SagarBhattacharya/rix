@@ -1,12 +1,20 @@
+use std::sync::Arc;
+
 use crate::diagnostics::{DiagBag, Diagnostic};
-use crate::parser::ast::{AssignOp, AstRepo, EnumPatternPayload, ItemKind, PatternKind, Program, StmtKind, TypeAnnKind};
+use crate::parser::ast::{
+	AssignOp, AstRepo, EnumPatternPayload, ItemKind,
+	PatternKind, Program, StmtKind, TypeAnnKind,
+};
 use crate::parser::engine::Parser;
+use lasso::Rodeo;
 
 fn parse_program_ok(src: &str) -> (AstRepo, Program) {
 	let mut ast = AstRepo::new();
 	let mut diag = DiagBag::new();
-	let mut parser = Parser::from_source(src, &mut ast, &mut diag);
+	let mut interner = Rodeo::new();
+	let mut parser = Parser::from_source(src, &mut ast, &mut interner, &mut diag);
 	let prog = parser.parse_program();
+	ast.attach_interner(Arc::new(interner));
 	assert!(!diag.has_errors(), "unexpected errors: {:?}", diag.items());
 	(ast, prog)
 }
@@ -14,8 +22,10 @@ fn parse_program_ok(src: &str) -> (AstRepo, Program) {
 fn parse_program_err(src: &str) -> (AstRepo, Program, Vec<Diagnostic>) {
 	let mut ast = AstRepo::new();
 	let mut diag = DiagBag::new();
-	let mut parser = Parser::from_source(src, &mut ast, &mut diag);
+	let mut interner = Rodeo::new();
+	let mut parser = Parser::from_source(src, &mut ast, &mut interner, &mut diag);
 	let prog = parser.parse_program();
+	ast.attach_interner(Arc::new(interner));
 	assert!(diag.has_errors(), "expected parse errors");
 	(ast, prog, diag.into_items())
 }
@@ -76,12 +86,15 @@ fn validates_assignment_lvalues() {
 fn parses_nested_patterns_with_negative_literals_and_field_punning() {
 	let mut ast = AstRepo::new();
 	let mut diag = DiagBag::new();
+	let mut interner = Rodeo::new();
+
 	let mut parser = Parser::from_source(
 		r"Event::Request { method: Method::Post, body: Payload::Bytes(raw), retries: -1, ok }",
-		&mut ast,
-		&mut diag,
+		&mut ast, &mut interner, &mut diag
 	);
+
 	let pat = parser.parse_pattern().expect("expected valid pattern");
+	ast.attach_interner(Arc::new(interner));
 	assert!(!diag.has_errors());
 
 	let PatternKind::Enum {

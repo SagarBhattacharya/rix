@@ -87,8 +87,13 @@ impl Parser<'_, '_> {
 		};
 
 		let expr_src = &inner[expr_start..close_idx];
-		let mut sub_parser =
-			Parser::with_offset(expr_src, base + expr_start as u32, self.ast, self.diag);
+		let mut sub_parser = Parser::with_offset(
+			expr_src,
+			base + expr_start as u32,
+			self.ast,
+			self.interner,
+			self.diag,
+		);
 
 		let expr = sub_parser.parse_expr()?;
 		if !sub_parser.at(crate::parser::lexer::Token::Eof) {

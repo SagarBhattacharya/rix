@@ -49,6 +49,14 @@ pub struct ImportDecl {
 	pub span: Span,
 }
 
+impl ImportDecl {
+	/// Returns the final path segment used as the default module binding (`"std/io"` -> `"io"`).
+	#[inline]
+	pub fn default_binding_name(&self) -> &str {
+		self.path.rsplit('/').next().unwrap_or(&self.path)
+	}
+}
+
 #[derive(Debug, Clone)]
 pub enum ImportKind {
 	Module { alias: Option<Symbol> },

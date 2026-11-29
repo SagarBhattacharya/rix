@@ -13,6 +13,7 @@ use crate::parser::lexer::Token;
 use logos::Logos;
 use recovery::TokenSet;
 use std::cell::Cell;
+use lasso::Rodeo;
 
 #[derive(Debug, Clone, Copy)]
 pub struct SpannedToken {
@@ -24,6 +25,7 @@ pub struct SpannedToken {
 pub struct Parser<'src, 'a> {
 	pub(crate) src: &'src str,
 	pub(crate) ast: &'a mut AstRepo,
+	pub(crate) interner: &'a mut Rodeo,
 	pub(crate) diag: &'a mut DiagBag,
 	pub(crate) base_offset: u32,
 	pub(crate) tokens: Vec<SpannedToken>,
@@ -32,14 +34,20 @@ pub struct Parser<'src, 'a> {
 }
 
 impl<'src, 'a> Parser<'src, 'a> {
-	pub fn from_source(src: &'src str, ast: &'a mut AstRepo, diag: &'a mut DiagBag) -> Self {
-		Self::with_offset(src, 0, ast, diag)
+	pub fn from_source(
+		src: &'src str,
+		ast: &'a mut AstRepo,
+		interner: &'a mut Rodeo,
+		diag: &'a mut DiagBag,
+	) -> Self {
+		Self::with_offset(src, 0, ast, interner, diag)
 	}
 
 	pub fn with_offset(
 		src: &'src str,
 		base_offset: u32,
 		ast: &'a mut AstRepo,
+		interner: &'a mut Rodeo,
 		diag: &'a mut DiagBag,
 	) -> Self {
 		let mut tokens = Vec::new();
@@ -67,6 +75,7 @@ impl<'src, 'a> Parser<'src, 'a> {
 		Self {
 			src,
 			ast,
+			interner,
 			diag,
 			base_offset,
 			tokens,
@@ -77,7 +86,7 @@ impl<'src, 'a> Parser<'src, 'a> {
 
 	#[inline]
 	pub(crate) fn intern(&mut self, text: impl AsRef<str>) -> Symbol {
-		self.ast.intern(text)
+		self.interner.get_or_intern(text)
 	}
 
 	#[inline]
