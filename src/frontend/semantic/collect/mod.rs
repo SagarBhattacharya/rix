@@ -67,6 +67,11 @@ impl<'a> Collector<'a> {
 				ItemKind::Fn(decl) => {
 					self.register_fn(decl);
 				}
+				ItemKind::Import(decl) => {
+					self
+						.errors
+						.push(SemaError::ImportsNotYetSupported { span: decl.span });
+				}
 				ItemKind::Impl(_) | ItemKind::Error => {}
 			}
 		}

@@ -25,12 +25,14 @@ pub enum TypeAnnKind {
 
 #[derive(Debug, Clone)]
 pub struct Item {
+	pub is_pub: bool,
 	pub kind: ItemKind,
 	pub span: Span,
 }
 
 #[derive(Debug, Clone)]
 pub enum ItemKind {
+	Import(ImportDecl),
 	Fn(FnDecl),
 	Struct(StructDecl),
 	Enum(EnumDecl),
@@ -40,7 +42,29 @@ pub enum ItemKind {
 }
 
 #[derive(Debug, Clone)]
+pub struct ImportDecl {
+	pub path: String,
+	pub path_span: Span,
+	pub kind: ImportKind,
+	pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub enum ImportKind {
+	Module { alias: Option<Symbol> },
+	Named(Vec<ImportItem>),
+}
+
+#[derive(Debug, Clone)]
+pub struct ImportItem {
+	pub name: Symbol,
+	pub alias: Option<Symbol>,
+	pub span: Span,
+}
+
+#[derive(Debug, Clone)]
 pub struct FnDecl {
+	pub is_pub: bool,
 	pub name: Symbol,
 	pub params: Vec<Param>,
 	pub ret_type: Option<TypeAnn>,

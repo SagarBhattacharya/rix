@@ -81,8 +81,8 @@ impl<'src, 'a> Parser<'src, 'a> {
 	}
 
 	#[inline]
-	pub(crate) fn alloc_item(&mut self, kind: ItemKind, span: Span) -> ItemId {
-		self.ast.alloc_item(kind, span)
+	pub(crate) fn alloc_item(&mut self, is_pub: bool, kind: ItemKind, span: Span) -> ItemId {
+		self.ast.alloc_item(is_pub, kind, span)
 	}
 
 	#[inline]

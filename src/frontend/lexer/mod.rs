@@ -48,6 +48,12 @@ pub enum Token {
 	Match,
 	#[token("throws")]
 	Throws,
+	#[token("pub")]
+	Pub,
+	#[token("import")]
+	Import,
+	#[token("as")]
+	As,
 
 	// Literals & Identifiers
 	#[token("true")]
@@ -240,6 +246,9 @@ pub enum TokenKind {
 	Return,
 	Match,
 	Throws,
+	Pub,
+	Import,
+	As,
 	True,
 	False,
 	Int,
@@ -349,6 +358,9 @@ impl Token {
 			Self::Percent => TokenKind::Percent,
 			Self::Eof => TokenKind::Eof,
 			Self::Throws => TokenKind::Throws,
+			Self::Pub => TokenKind::Pub,
+			Self::Import => TokenKind::Import,
+			Self::As => TokenKind::As,
 		}
 	}
 }

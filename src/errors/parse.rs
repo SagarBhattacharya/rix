@@ -22,6 +22,9 @@ pub enum ParseError {
 
 	#[error("expected number after `-` in pattern")]
 	InvalidNegativePattern { span: Span },
+
+	#[error("omit the `.rix` extension in import paths")]
+	ExplicitRixExtension { span: Span },
 }
 
 impl From<ParseError> for Diagnostic {
@@ -33,6 +36,7 @@ impl From<ParseError> for Diagnostic {
 			| ParseError::InvalidAssignTarget { span }
 			| ParseError::UnclosedInterpolation { span }
 			| ParseError::TrailingInterpolationTokens { span }
+			| ParseError::ExplicitRixExtension { span }
 			| ParseError::InvalidNegativePattern { span } => span,
 		};
 		Diagnostic::error(msg, span)

@@ -91,8 +91,8 @@ impl AstRepo {
 	}
 
 	#[inline]
-	pub fn alloc_item(&mut self, kind: ItemKind, span: Span) -> ItemId {
-		self.items.push_and_get_key(Item { kind, span })
+	pub fn alloc_item(&mut self, is_pub: bool, kind: ItemKind, span: Span) -> ItemId {
+		self.items.push_and_get_key(Item { is_pub, kind, span })
 	}
 
 	#[inline]

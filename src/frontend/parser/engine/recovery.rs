@@ -8,6 +8,8 @@ pub(crate) const STMT_RECOVERY: TokenSet = enum_set!(
 		| TokenKind::RBrace
 		| TokenKind::Var
 		| TokenKind::Final
+		| TokenKind::Pub
+		| TokenKind::Import
 		| TokenKind::Fn
 		| TokenKind::Struct
 		| TokenKind::Enum
@@ -19,7 +21,14 @@ pub(crate) const STMT_RECOVERY: TokenSet = enum_set!(
 );
 
 pub(crate) const ITEM_RECOVERY: TokenSet = enum_set!(
-	TokenKind::Fn | TokenKind::Struct | TokenKind::Enum | TokenKind::Interface | TokenKind::Impl
+	TokenKind::Pub
+		| TokenKind::Import
+		| TokenKind::Fn
+		| TokenKind::Struct
+		| TokenKind::Enum
+		| TokenKind::Interface
+		| TokenKind::Impl
 );
 
-pub(crate) const MEMBER_RECOVERY: TokenSet = enum_set!(TokenKind::Fn | TokenKind::RBrace);
+pub(crate) const MEMBER_RECOVERY: TokenSet =
+	enum_set!(TokenKind::Pub | TokenKind::Fn | TokenKind::RBrace);

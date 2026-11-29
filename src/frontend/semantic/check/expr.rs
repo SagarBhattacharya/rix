@@ -294,7 +294,10 @@ impl Checker<'_> {
 				let inner_ty = self.check_expr(*inner);
 				match op {
 					UnaryOp::Neg => {
-						if !matches!(inner_ty, TypeId::INT | TypeId::FLOAT | TypeId::UNKNOWN | TypeId::NEVER) {
+						if !matches!(
+							inner_ty,
+							TypeId::INT | TypeId::FLOAT | TypeId::UNKNOWN | TypeId::NEVER
+						) {
 							self.errors.push(SemaError::InvalidUnaryOperand {
 								op: "-",
 								found: self.ty_name(inner_ty),

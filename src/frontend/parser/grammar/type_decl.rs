@@ -1,10 +1,12 @@
+use crate::errors::ParseError;
 use crate::frontend::ast::{
-	EnumDecl, FieldDef, ImplBlock, InterfaceDecl, ItemId, ItemKind, Program, Span, StructDecl,
-	VariantDef, VariantKind,
+	EnumDecl, FieldDef, ImplBlock, ImportDecl, ImportItem, ImportKind, InterfaceDecl, ItemId,
+	ItemKind, Program, Span, StructDecl, VariantDef, VariantKind,
 };
 use crate::frontend::lexer::Token;
 use crate::frontend::parser::engine::Parser;
 use crate::frontend::parser::engine::recovery::{ITEM_RECOVERY, MEMBER_RECOVERY};
+use crate::frontend::parser::engine::shared::Literal;
 
 impl Parser<'_, '_> {
 	/// `Program = { Item } EOF ;`
@@ -16,36 +18,50 @@ impl Parser<'_, '_> {
 		Program { items }
 	}
 
-	/// `Item = FnDecl | StructDecl | EnumDecl | InterfaceDecl | ImplBlock ;`
+	/// `Item = ImportDecl | [ "pub" ] ( FnDecl | StructDecl | EnumDecl | InterfaceDecl ) | ImplBlock ;`
 	fn parse_item(&mut self) -> ItemId {
 		let start_pos = self.pos;
 		let start = self.span().start;
 
+		if self.at(Token::Import) {
+			return self.parse_import_decl().unwrap_or_else(|()| {
+				self.recover_from(start_pos, ITEM_RECOVERY, true);
+				let end = self.prev_span().end.max(start);
+				self.alloc_item(false, ItemKind::Error, Span::new(start, end))
+			});
+		}
+
+		let is_pub = self.eat(Token::Pub);
 		let res = match self.curr() {
-			Token::Fn => self.parse_fn_decl().map(|f| {
-				let span = f.span;
-				self.alloc_item(ItemKind::Fn(f), span)
+			Token::Fn => self.parse_fn_decl().map(|mut f| {
+				f.is_pub = is_pub;
+				let span = Span::new(start, f.span.end);
+				self.alloc_item(is_pub, ItemKind::Fn(f), span)
 			}),
 			Token::Struct => self.parse_struct_decl().map(|s| {
-				let span = s.span;
-				self.alloc_item(ItemKind::Struct(s), span)
+				let span = Span::new(start, s.span.end);
+				self.alloc_item(is_pub, ItemKind::Struct(s), span)
 			}),
 			Token::Enum => self.parse_enum_decl().map(|e| {
-				let span = e.span;
-				self.alloc_item(ItemKind::Enum(e), span)
+				let span = Span::new(start, e.span.end);
+				self.alloc_item(is_pub, ItemKind::Enum(e), span)
 			}),
 			Token::Interface => self.parse_interface_decl().map(|t| {
-				let span = t.span;
-				self.alloc_item(ItemKind::Interface(t), span)
+				let span = Span::new(start, t.span.end);
+				self.alloc_item(is_pub, ItemKind::Interface(t), span)
 			}),
-			Token::Impl => self.parse_impl_block().map(|i| {
+			Token::Impl if !is_pub => self.parse_impl_block().map(|i| {
 				let span = i.span;
-				self.alloc_item(ItemKind::Impl(i), span)
+				self.alloc_item(false, ItemKind::Impl(i), span)
 			}),
 			_ => {
-				self.error_here(
-					"expected top-level declaration (`fn`, `struct`, `enum`, `interface`, or `impl`)",
-				);
+				if is_pub {
+					self.error_here("expected `fn`, `struct`, `enum`, or `interface` after `pub`");
+				} else {
+					self.error_here(
+						"expected top-level declaration (`import`, `fn`, `struct`, `enum`, `interface`, or `impl`)",
+					);
+				}
 				Err(())
 			}
 		};
@@ -53,8 +69,78 @@ impl Parser<'_, '_> {
 		res.unwrap_or_else(|()| {
 			self.recover_from(start_pos, ITEM_RECOVERY, false);
 			let end = self.prev_span().end.max(start);
-			self.alloc_item(ItemKind::Error, Span::new(start, end))
+			self.alloc_item(false, ItemKind::Error, Span::new(start, end))
 		})
+	}
+
+	/// `ImportDecl = "import" ( STRING [ "as" IDENT ] | "{" ImportItemList "}" "from" STRING ) ";" ;`
+	fn parse_import_decl(&mut self) -> Result<ItemId, ()> {
+		let start = self.expect(Token::Import, "expected `import`")?.span;
+
+		let (kind, path, path_span) = if self.eat(Token::LBrace) {
+			let (items, _) = self.parse_delimited(
+				Token::RBrace,
+				"expected `}` after import items",
+				Self::parse_import_item,
+			)?;
+			if !self.at(Token::Ident) || self.slice(self.span()) != "from" {
+				self.error_here("expected `from` after `{ ... }` in import");
+				return Err(());
+			}
+			self.bump();
+			let (path, path_span) = self.parse_import_path()?;
+			(ImportKind::Named(items), path, path_span)
+		} else {
+			let (path, path_span) = self.parse_import_path()?;
+			let alias = if self.eat(Token::As) {
+				Some(self.expect_ident("expected alias identifier after `as`")?.0)
+			} else {
+				None
+			};
+			(ImportKind::Module { alias }, path, path_span)
+		};
+
+		let semi = self.expect(Token::Semi, "expected `;` after import")?;
+		let span = start.merge(semi.span);
+		Ok(self.alloc_item(
+			false,
+			ItemKind::Import(ImportDecl {
+				path,
+				path_span,
+				kind,
+				span,
+			}),
+			span,
+		))
+	}
+
+	fn parse_import_item(&mut self) -> Result<ImportItem, ()> {
+		let (name, name_span) = self.expect_ident("expected imported symbol name")?;
+		let (alias, end) = if self.eat(Token::As) {
+			let (alias_sym, alias_span) = self.expect_ident("expected alias identifier after `as`")?;
+			(Some(alias_sym), alias_span.end)
+		} else {
+			(None, name_span.end)
+		};
+		Ok(ImportItem {
+			name,
+			alias,
+			span: Span::new(name_span.start, end),
+		})
+	}
+
+	fn parse_import_path(&mut self) -> Result<(String, Span), ()> {
+		if !self.at(Token::Str) {
+			self.error_here("expected string literal module path");
+			return Err(());
+		}
+		let Some((Literal::Str(path), span)) = self.try_parse_literal() else {
+			unreachable!("checked Token::Str");
+		};
+		if path.ends_with(".rix") {
+			self.diag.emit(ParseError::ExplicitRixExtension { span });
+		}
+		Ok((path, span))
 	}
 
 	/// `StructDecl = "struct" IDENT "{" [ FieldList ] "}" ;`

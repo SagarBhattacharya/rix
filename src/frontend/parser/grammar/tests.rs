@@ -192,3 +192,27 @@ fn parses_optional_types_and_throws_signatures() {
 	let (_, _, errs) = parse_program_err("fn bad() { final x: Int throws Str = 1; }");
 	assert!(!errs.is_empty());
 }
+
+#[test]
+fn parses_imports_and_pub_visibility() {
+	let (ast, prog) = parse_program_ok(
+		r#"
+			import "std/io";
+			import "../users/db" as db;
+			import { getUser, User as AccountUser, } from "package/users/db";
+
+			pub struct Account { id: Int }
+			pub fn load() -> Int { 1 }
+			impl Account {
+				pub fn new(id: Int) -> Account { Account { id: id } }
+				fn secret(self) -> Int { self.id }
+			}
+		"#,
+	);
+	assert_eq!(prog.items.len(), 6);
+	assert!(ast[prog.items[3]].is_pub);
+	assert!(ast[prog.items[4]].is_pub);
+
+	let (_, _, errs) = parse_program_err(r#"import "std/io.rix"; pub impl Account {}"#);
+	assert_eq!(errs.len(), 2);
+}

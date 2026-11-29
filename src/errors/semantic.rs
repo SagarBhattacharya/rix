@@ -492,6 +492,9 @@ pub enum SemaError {
 	#[error("float and string literal patterns are not yet supported")]
 	UnsupportedLiteralPattern { span: Span },
 
+	#[error("module imports are not yet lowered")]
+	ImportsNotYetSupported { span: Span },
+
 	#[error("cannot redefine built-in type `{name}`")]
 	ReservedBuiltinType { name: String, span: Span },
 
@@ -651,6 +654,7 @@ impl From<SemaError> for Diagnostic {
 			| SemaError::EnumPatternTypeMismatch { span, .. }
 			| SemaError::EnumPatternKindMismatch { span, .. }
 			| SemaError::UnsupportedLiteralPattern { span }
+			| SemaError::ImportsNotYetSupported { span }
 			| SemaError::NonExhaustiveMatch { span, .. } => Diagnostic::error(msg, span),
 		}
 	}

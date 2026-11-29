@@ -3,9 +3,11 @@ use crate::frontend::lexer::Token;
 use crate::frontend::parser::engine::Parser;
 
 impl<'src> Parser<'src, '_> {
-	/// `FnDecl = "fn" IDENT "(" [ ParamList ] ")" [ "->" Type ] [ "throws" Type ] Block ;`                                                  
+	/// `FnDecl = [ "pub" ] "fn" IDENT "(" [ ParamList ] ")" [ "->" Type ] [ "throws" Type ] Block ;`
 	pub(crate) fn parse_fn_decl(&mut self) -> Result<FnDecl, ()> {
-		let start = self.expect(Token::Fn, "expected `fn`")?.span;
+		let pub_span = self.eat(Token::Pub).then(|| self.prev_span());
+		let fn_start = self.expect(Token::Fn, "expected `fn`")?.span;
+		let start = pub_span.unwrap_or(fn_start);
 		let (name, _) = self.expect_ident("expected function name")?;
 		let (params, _) = self.parse_param_list("expected `(` after function name")?;
 		let (ret_type, throws_type) = self.parse_ret_and_throws()?;
@@ -13,6 +15,7 @@ impl<'src> Parser<'src, '_> {
 		let span = start.merge(body.span);
 
 		Ok(FnDecl {
+			is_pub: pub_span.is_some(),
 			name,
 			params,
 			ret_type,
