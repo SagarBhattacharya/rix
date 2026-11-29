@@ -157,9 +157,6 @@ pub enum StmtKind {
 		iter: ExprId,
 		body: Block,
 	},
-	Return(Option<ExprId>),
-	Break,
-	Continue,
 	Expr(ExprId),
 	Error,
 }
@@ -245,6 +242,9 @@ pub enum ExprKind {
 		arms: Vec<MatchArm>,
 	},
 
+	Return(Option<ExprId>),
+	Break,
+	Continue,
 	Error,
 }
 

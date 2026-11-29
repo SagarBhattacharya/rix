@@ -16,6 +16,7 @@ impl TypeId {
 	pub const BOOL: Self = Self(3);
 	pub const STR: Self = Self(4);
 	pub const UNIT: Self = Self(5);
+	pub const NEVER: Self = Self(6);
 }
 
 /// Structural representation of a canonical Rix type inside [`TypePool`].
@@ -27,6 +28,7 @@ pub enum TypeKind {
 	Bool,
 	Str,
 	Unit,
+	Never,
 	List(TypeId),
 	Option(TypeId),
 	Result { ok: TypeId, err: TypeId },
@@ -55,6 +57,7 @@ impl TypePool {
 			(TypeId::BOOL, TypeKind::Bool),
 			(TypeId::STR, TypeKind::Str),
 			(TypeId::UNIT, TypeKind::Unit),
+			(TypeId::NEVER, TypeKind::Never),
 		];
 		for (expected_id, kind) in primitives {
 			let (idx, _) = types.insert_full(kind);
@@ -132,7 +135,11 @@ impl TypePool {
 
 	/// Checks structural equality/variance (interface conformance is checked via `SymbolEnv`).
 	pub fn is_assignable(&self, expected: TypeId, actual: TypeId) -> bool {
-		if expected == actual || expected == TypeId::UNKNOWN || actual == TypeId::UNKNOWN {
+		if expected == actual
+			|| expected == TypeId::UNKNOWN
+			|| actual == TypeId::UNKNOWN
+			|| actual == TypeId::NEVER
+		{
 			return true;
 		}
 
@@ -162,6 +169,7 @@ impl TypePool {
 			TypeKind::Bool => "Bool".to_string(),
 			TypeKind::Str => "Str".to_string(),
 			TypeKind::Unit => "Unit".to_string(),
+			TypeKind::Never => "Never".to_string(),
 			TypeKind::List(inner) => format!("List[{}]", self.display(inner, ast)),
 			TypeKind::Option(inner) => format!("{}?", self.display(inner, ast)),
 			TypeKind::Result { ok, err } => {

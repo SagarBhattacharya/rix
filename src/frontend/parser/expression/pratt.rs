@@ -119,8 +119,32 @@ impl Parser<'_, '_> {
 		Ok(lhs)
 	}
 
-	/// `UnaryExpr = ( "-" | "!" | "move" ) UnaryExpr | PostfixExpr ;`
+	/// `UnaryExpr = ( "-" | "!" | "move" ) UnaryExpr | ReturnExpr | "break" | "continue" | PostfixExpr ;`
 	fn parse_prefix(&mut self, ctx: ExprCtx) -> Result<ExprId, ()> {
+		match self.curr() {
+			Token::Break => {
+				let tok = self.bump();
+				return Ok(self.alloc_expr(ExprKind::Break, tok.span));
+			}
+			Token::Continue => {
+				let tok = self.bump();
+				return Ok(self.alloc_expr(ExprKind::Continue, tok.span));
+			}
+			Token::Return => {
+				let start = self.bump().span;
+				if matches!(
+					self.curr(),
+					Token::Semi | Token::Comma | Token::RBrace | Token::Eof
+				) {
+					return Ok(self.alloc_expr(ExprKind::Return(None), start));
+				}
+				let val = self.parse_bp(Prec::Lowest as u8, ctx)?;
+				let span = start.merge(self.ast[val].span);
+				return Ok(self.alloc_expr(ExprKind::Return(Some(val)), span));
+			}
+			_ => {}
+		}
+
 		let Some(op) = prefix_op(self.curr()) else {
 			return self.parse_primary(ctx);
 		};

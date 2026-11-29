@@ -382,10 +382,11 @@ fn enforces_final_immutability_and_collection_element_types() {
 		SemaError::TypeMismatch { expected, found, span }
 			if expected == "Int" && found == "Str" && span_slice(src, *span) == "not_an_int"
 	));
+
 	assert!(matches!(
-		&errors[1],
-		SemaError::TypeMismatch { expected, found, span }
-			if expected == "Int" && found == "Str" && span_slice(src, *span) == "not_an_int"
+		&errors[2],
+		SemaError::ListPushTypeMismatch { expected, found, span }
+			if expected == "Int" && found == "Str" && span_slice(src, *span) == "bad"
 	));
 
 	// Verify `StmtKind::VarDecl` recorded `VarAccess::Immutable` vs `VarAccess::Mutable`.
@@ -745,4 +746,41 @@ fn lifts_unit_fallthrough_in_result_functions() {
 
 	let empty = find_fn(&parsed, "empty_fallthrough");
 	assert!(empty.body.tail_expr.is_none());
+}
+
+#[test]
+fn propagates_never_type_across_diverging_branches_and_panic() {
+	let (parsed, checked) = analyze_ok(
+		r#"
+			fn checked_div(a: Int, b: Int) -> Int throws Str {
+				final safe_b = if b == 0 {
+					return Err("division by zero");
+				} else {
+					b
+				};
+
+				match a < 0 {
+					true => panic("negative dividend"),
+					false => a / safe_b,
+				}
+			}
+
+			fn always_fails() -> Int throws Str {
+				if true {
+					return Err("first");
+				} else {
+					panic("second")
+				}
+			}
+
+			fn main() {}
+		"#,
+	);
+
+	let always_fails = find_fn(&parsed, "always_fails");
+	let tail = always_fails.body.tail_expr.expect("expected tail if");
+	assert_eq!(
+		checked.type_of(tail),
+		semantic::collect::types::TypeId::NEVER
+	);
 }

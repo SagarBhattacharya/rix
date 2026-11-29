@@ -43,7 +43,10 @@ impl Checker<'_> {
 				});
 			}
 			self.call_targets[call_id] = Some(Callee::Builtin(builtin));
-			return TypeId::UNIT;
+			return match builtin {
+				BuiltinFn::Print => TypeId::UNIT,
+				BuiltinFn::Panic => TypeId::NEVER,
+			};
 		}
 
 		if fn_name == "Err" && self.resolve(fn_sym).is_none() && !self.env.fn_sigs.contains_key(&fn_sym)

@@ -70,7 +70,7 @@ pub struct CheckedModule {
 	pub exhaustive_matches: TiVec<ExprId, bool>,
 	pub try_kinds: TiVec<ExprId, Option<TryKind>>,
 	pub implicit_enum_ctors: TiVec<ExprId, Option<ImplicitEnumCtor>>,
-	pub implicit_return_ctors: TiVec<StmtId, Option<ImplicitEnumCtor>>,
+	pub implicit_return_ctors: TiVec<ExprId, Option<ImplicitEnumCtor>>,
 }
 
 impl CheckedModule {
@@ -87,7 +87,7 @@ impl CheckedModule {
 			exhaustive_matches: ti_vec![false; exprs],
 			try_kinds: ti_vec![None; exprs],
 			implicit_enum_ctors: ti_vec![None; exprs],
-			implicit_return_ctors: ti_vec![None; stmts],
+			implicit_return_ctors: ti_vec![None; exprs],
 		}
 	}
 

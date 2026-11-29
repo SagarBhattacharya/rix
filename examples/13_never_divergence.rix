@@ -1,0 +1,59 @@
+// expect: div ok: 5
+// expect: div err: division by zero
+// expect: div neg: negative dividend
+// expect: opt ok: 42
+// expect: opt none: missing
+
+fn checked_div(a: Int, b: Int) -> Int throws Str {
+	final safe_b = if b == 0 {
+		return Err("division by zero");
+	} else {
+		b
+	};
+
+	match a < 0 {
+		true => return Err("negative dividend"),
+		false => a / safe_b,
+	}
+}
+
+fn unwrap_or_abort(flag: Bool) -> Int? {
+	final base = if !flag {
+		return None;
+	} else {
+		21
+	};
+
+	if false {
+		panic("unreachable branch")
+	} else {
+		base * 2
+	}
+}
+
+fn main() {
+	match checked_div(20, 4) {
+		Result::Ok(v) => print("div ok: $v"),
+		Result::Err(e) => print("div err: $e"),
+	}
+
+	match checked_div(20, 0) {
+		Result::Ok(v) => print("div ok: $v"),
+		Result::Err(e) => print("div err: $e"),
+	}
+
+	match checked_div(-5, 2) {
+		Result::Ok(v) => print("div ok: $v"),
+		Result::Err(e) => print("div neg: $e"),
+	}
+
+	match unwrap_or_abort(true) {
+		Option::Some(v) => print("opt ok: $v"),
+		Option::None => print("opt none: missing"),
+	}
+
+	match unwrap_or_abort(false) {
+		Option::Some(v) => print("opt ok: $v"),
+		Option::None => print("opt none: missing"),
+	}
+}

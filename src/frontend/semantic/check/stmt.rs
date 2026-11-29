@@ -11,18 +11,25 @@ impl Checker<'_> {
 
 	pub(super) fn check_block_expected(&mut self, block: &Block, expected: TypeId) -> TypeId {
 		self.push_scope();
+		let mut diverges = false;
 		for &stmt_id in &block.stmts {
-			self.check_stmt(stmt_id);
+			if self.check_stmt(stmt_id) == TypeId::NEVER {
+				diverges = true;
+			}
 		}
 		let tail_ty = match block.tail_expr {
-			Some(expr_id) => self.check_expr_expected(expr_id, expected),
+			Some(expr_id) => {
+				let ty = self.check_expr_expected(expr_id, expected);
+				if diverges { TypeId::NEVER } else { ty }
+			}
+			None if diverges => TypeId::NEVER,
 			None => TypeId::UNIT,
 		};
 		self.pop_scope();
 		tail_ty
 	}
 
-	fn check_stmt(&mut self, stmt_id: StmtId) {
+	fn check_stmt(&mut self, stmt_id: StmtId) -> TypeId {
 		let stmt = &self.ast[stmt_id];
 		match &stmt.kind {
 			StmtKind::VarDecl {
@@ -58,7 +65,7 @@ impl Checker<'_> {
 						first_defined: prev_span,
 					});
 					self.bind(*name, LocalBinding::Poisoned);
-					return;
+					return TypeId::UNIT;
 				}
 
 				if *is_final {
@@ -80,67 +87,19 @@ impl Checker<'_> {
 						},
 					);
 				}
+				TypeId::UNIT
 			}
 
 			StmtKind::Assign { target, op, value } => {
 				self.check_assign(*target, *op, *value);
+				TypeId::UNIT
 			}
 
-			StmtKind::Expr(expr_id) => {
-				self.check_expr(*expr_id);
-			}
-
-			StmtKind::Return(expr_opt) => {
-				if let Some(expr_id) = expr_opt {
-					let actual = self.check_expr_expected(*expr_id, self.current_ret_ty);
-					if !self.env.is_assignable(self.current_ret_ty, actual) {
-						self.errors.push(SemaError::TypeMismatch {
-							expected: self.ty_name(self.current_ret_ty),
-							found: self.ty_name(actual),
-							span: self.ast[*expr_id].span,
-						});
-					}
-				} else {
-					let ctor = match self.env.types.kind(self.current_ret_ty) {
-						TypeKind::Option(inner) if self.env.is_assignable(inner, TypeId::UNIT) => {
-							Some(crate::frontend::semantic::check::types::ImplicitEnumCtor::OptionSome)
-						}
-						TypeKind::Result { ok, .. } if self.env.is_assignable(ok, TypeId::UNIT) => {
-							Some(crate::frontend::semantic::check::types::ImplicitEnumCtor::ResultOk)
-						}
-						_ => None,
-					};
-					if let Some(ctor) = ctor {
-						self.implicit_return_ctors[stmt_id] = Some(ctor);
-					} else if !self.env.is_assignable(self.current_ret_ty, TypeId::UNIT) {
-						self.errors.push(SemaError::TypeMismatch {
-							expected: self.ty_name(self.current_ret_ty),
-							found: self.ty_name(TypeId::UNIT),
-							span: stmt.span,
-						});
-					}
-				}
-			}
-
-			StmtKind::Break => {
-				if self.loop_depth == 0 {
-					self
-						.errors
-						.push(SemaError::BreakOutsideLoop { span: stmt.span });
-				}
-			}
-
-			StmtKind::Continue => {
-				if self.loop_depth == 0 {
-					self
-						.errors
-						.push(SemaError::ContinueOutsideLoop { span: stmt.span });
-				}
-			}
+			StmtKind::Expr(expr_id) => self.check_expr(*expr_id),
 
 			StmtKind::While { cond, body } => {
 				let cond_ty = self.check_expr(*cond);
-				if cond_ty != TypeId::BOOL && cond_ty != TypeId::UNKNOWN {
+				if !matches!(cond_ty, TypeId::BOOL | TypeId::UNKNOWN | TypeId::NEVER) {
 					self.errors.push(SemaError::WhileCondNotBool {
 						found: self.ty_name(cond_ty),
 						span: self.ast[*cond].span,
@@ -150,6 +109,7 @@ impl Checker<'_> {
 				self.loop_depth += 1;
 				self.check_block(body);
 				self.loop_depth -= 1;
+				TypeId::UNIT
 			}
 
 			StmtKind::For {
@@ -160,7 +120,7 @@ impl Checker<'_> {
 				let iter_ty = self.check_expr(*iter);
 				let elem_ty = match self.env.types.kind(iter_ty) {
 					TypeKind::List(elem) => elem,
-					TypeKind::Unknown => TypeId::UNKNOWN,
+					TypeKind::Unknown | TypeKind::Never => TypeId::UNKNOWN,
 					_ => {
 						self.errors.push(SemaError::NotIterable {
 							found: self.ty_name(iter_ty),
@@ -182,9 +142,10 @@ impl Checker<'_> {
 				self.check_block(body);
 				self.loop_depth -= 1;
 				self.pop_scope();
+				TypeId::UNIT
 			}
 
-			StmtKind::Error => {}
+			StmtKind::Error => TypeId::UNIT,
 		}
 	}
 

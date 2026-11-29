@@ -119,12 +119,13 @@ impl SymbolEnv {
 
 	/// Computes the least upper bound of two types for `if`/`match` branches and list literals.
 	pub fn unify(&mut self, a: TypeId, b: TypeId) -> TypeId {
-		if a == b || b == TypeId::UNKNOWN {
+		if a == b || b == TypeId::UNKNOWN || b == TypeId::NEVER {
 			return a;
 		}
-		if a == TypeId::UNKNOWN {
+		if a == TypeId::UNKNOWN || a == TypeId::NEVER {
 			return b;
 		}
+
 		match (self.types.kind(a), self.types.kind(b)) {
 			(TypeKind::List(ea), TypeKind::List(eb)) => {
 				let elem = self.unify(ea, eb);

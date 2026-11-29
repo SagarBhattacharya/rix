@@ -34,7 +34,7 @@ pub(super) struct Checker<'a> {
 	pub exhaustive_matches: TiVec<ExprId, bool>,
 	pub try_kinds: TiVec<ExprId, Option<TryKind>>,
 	pub implicit_enum_ctors: TiVec<ExprId, Option<ImplicitEnumCtor>>,
-	pub implicit_return_ctors: TiVec<StmtId, Option<ImplicitEnumCtor>>,
+	pub implicit_return_ctors: TiVec<ExprId, Option<ImplicitEnumCtor>>,
 	pub errors: Vec<SemaError>,
 	scopes: Vec<FxHashMap<Symbol, LocalBinding>>,
 	pub self_ty: Option<TypeId>,

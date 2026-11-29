@@ -1,5 +1,5 @@
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
-use crate::backend::rix_ir::{RixInstr, RixTerm, ValueId};
+use crate::backend::rix_ir::{RixInstr, ValueId};
 use crate::frontend::ast::{Block, StmtId, StmtKind};
 use rix_abi::Tagged;
 
@@ -32,30 +32,6 @@ impl RixProcedureBuilder<'_> {
 
 			StmtKind::Expr(expr) => {
 				self.lower_expr(*expr);
-			}
-
-			StmtKind::Return(expr) => {
-				let val = match expr {
-					Some(e) => self.lower_expr(*e),
-					None => {
-						let unit = self.emit_const(Tagged::UNIT);
-						match self.resolved.implicit_return_ctors[stmt_id] {
-							Some(ctor) => self.lower_implicit_enum_values(ctor, vec![unit]),
-							None => unit,
-						}
-					}
-				};
-				self.seal_block(RixTerm::Return(val));
-			}
-
-			StmtKind::Break => {
-				let target = self.loops.current().expect("break validated by sema");
-				self.seal_block(RixTerm::Jump(target.break_bb));
-			}
-
-			StmtKind::Continue => {
-				let target = self.loops.current().expect("continue validated by sema");
-				self.seal_block(RixTerm::Jump(target.continue_bb));
 			}
 
 			StmtKind::While { cond, body } => self.lower_while(*cond, body),

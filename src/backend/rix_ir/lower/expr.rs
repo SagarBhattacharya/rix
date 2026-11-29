@@ -2,7 +2,7 @@ use rix_abi::{InternalFn, IntrinsicMethod, Mangler, Tagged};
 
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::utils::Binding;
-use crate::backend::rix_ir::{IrBinOp, IrUnaryOp, RixInstr, ValueId};
+use crate::backend::rix_ir::{IrBinOp, IrUnaryOp, RixInstr, RixTerm, ValueId};
 use crate::frontend::ast::{
 	AssignOp, BinaryOp, EnumInitPayload, ExprId, ExprKind, Symbol, UnaryOp,
 };
@@ -357,6 +357,33 @@ impl RixProcedureBuilder<'_> {
 			ExprKind::Match { scrutinee, arms } => self.lower_match(expr_id, *scrutinee, arms),
 
 			ExprKind::Try(inner) => self.lower_try(expr_id, *inner),
+
+			ExprKind::Return(sub_expr) => {
+				let val = match sub_expr {
+					Some(e) => self.lower_expr(*e),
+					None => {
+						let unit = self.emit_const(Tagged::UNIT);
+						match self.resolved.implicit_return_ctors[expr_id] {
+							Some(ctor) => self.lower_implicit_enum_values(ctor, vec![unit]),
+							None => unit,
+						}
+					}
+				};
+				self.seal_block(RixTerm::Return(val));
+				ValueId::DUMMY
+			}
+
+			ExprKind::Break => {
+				let target = self.loops.current().expect("break validated by sema");
+				self.seal_block(RixTerm::Jump(target.break_bb));
+				ValueId::DUMMY
+			}
+
+			ExprKind::Continue => {
+				let target = self.loops.current().expect("continue validated by sema");
+				self.seal_block(RixTerm::Jump(target.continue_bb));
+				ValueId::DUMMY
+			}
 
 			_ => unreachable!("unsupported expression rejected during semantic analysis"),
 		}

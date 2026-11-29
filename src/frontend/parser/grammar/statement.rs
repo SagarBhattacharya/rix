@@ -9,13 +9,7 @@ impl Parser<'_, '_> {
 	/// before `}` (returning `Some(tail_expr)`).
 	pub(crate) fn try_parse_tail_or_stmt(&mut self, stmts: &mut Vec<StmtId>) -> Option<ExprId> {
 		match self.curr() {
-			Token::Var
-			| Token::Final
-			| Token::While
-			| Token::For
-			| Token::Return
-			| Token::Break
-			| Token::Continue => {
+			Token::Var | Token::Final | Token::While | Token::For => {
 				stmts.push(self.parse_stmt_recovered());
 				None
 			}
@@ -34,23 +28,14 @@ impl Parser<'_, '_> {
 		})
 	}
 
-	/// `Stmt = VarDecl | WhileStmt | ForStmt | ReturnStmt | BreakStmt | ContinueStmt | ExprOrAssignStmt ;`
+	/// `Stmt = VarDecl | WhileStmt | ForStmt | ExprOrAssignStmt ;`
 	fn parse_stmt(&mut self) -> Result<StmtId, ()> {
 		match self.curr() {
 			Token::Var | Token::Final => self.parse_var_decl(),
 			Token::While => self.parse_while_stmt(),
 			Token::For => self.parse_for_stmt(),
-			Token::Return => self.parse_return_stmt(),
-			Token::Break => self.parse_unit_stmt(StmtKind::Break, "expected `;` after `break`"),
-			Token::Continue => self.parse_unit_stmt(StmtKind::Continue, "expected `;` after `continue`"),
 			_ => unreachable!("parse_stmt called on non-keyword token"),
 		}
-	}
-
-	fn parse_unit_stmt(&mut self, kind: StmtKind, semi_msg: &'static str) -> Result<StmtId, ()> {
-		let start = self.bump().span;
-		let semi = self.expect(Token::Semi, semi_msg)?;
-		Ok(self.alloc_stmt(kind, start.merge(semi.span)))
 	}
 
 	/// `VarDecl = ( "var" | "final" ) IDENT [ ":" Type ] "=" Expr ";" ;`
@@ -103,18 +88,6 @@ impl Parser<'_, '_> {
 			},
 			span,
 		))
-	}
-
-	/// `ReturnStmt = "return" [ Expr ] ";" ;`
-	fn parse_return_stmt(&mut self) -> Result<StmtId, ()> {
-		let start = self.expect(Token::Return, "expected `return`")?.span;
-		if self.eat(Token::Semi) {
-			let span = start.merge(self.prev_span());
-			return Ok(self.alloc_stmt(StmtKind::Return(None), span));
-		}
-		let expr = self.parse_expr()?;
-		let semi = self.expect(Token::Semi, "expected `;` after return value")?;
-		Ok(self.alloc_stmt(StmtKind::Return(Some(expr)), start.merge(semi.span)))
 	}
 
 	/// `ExprOrAssignStmt = Expr [ AssignOp Expr ] ";" | BlockExpr [ ";" ] ;`

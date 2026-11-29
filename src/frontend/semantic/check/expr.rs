@@ -200,7 +200,7 @@ impl Checker<'_> {
 		expected: TypeId,
 	) -> TypeId {
 		let cond_ty = self.check_expr(cond);
-		if cond_ty != TypeId::BOOL && cond_ty != TypeId::UNKNOWN {
+		if !matches!(cond_ty, TypeId::BOOL | TypeId::UNKNOWN | TypeId::NEVER) {
 			self.errors.push(SemaError::IfCondNotBool {
 				found: self.ty_name(cond_ty),
 				span: self.ast[cond].span,
@@ -215,30 +215,36 @@ impl Checker<'_> {
 				span: then_branch.span,
 			});
 		}
-		match else_branch {
+		let result_ty = match else_branch {
 			Some(else_expr) => {
-				let ty = self.check_expr_expected(else_expr, expected);
-				if !self.env.is_assignable(expected, ty) {
+				let else_ty = self.check_expr_expected(else_expr, expected);
+				if !self.env.is_assignable(expected, else_ty) {
 					self.errors.push(SemaError::TypeMismatch {
 						expected: self.ty_name(expected),
-						found: self.ty_name(ty),
+						found: self.ty_name(else_ty),
 						span: self.ast[else_expr].span,
 					});
 				}
-				ty
+				if then_ty == TypeId::NEVER && else_ty == TypeId::NEVER {
+					TypeId::NEVER
+				} else {
+					expected
+				}
 			}
-			None => TypeId::UNIT,
+			None => {
+				if !self.env.is_assignable(expected, TypeId::UNIT) {
+					self.errors.push(SemaError::TypeMismatch {
+						expected: self.ty_name(expected),
+						found: self.ty_name(TypeId::UNIT),
+						span: self.ast[expr_id].span,
+					});
+				}
+				expected
+			}
 		};
-		if else_branch.is_none() && !self.env.is_assignable(expected, TypeId::UNIT) {
-			self.errors.push(SemaError::TypeMismatch {
-				expected: self.ty_name(expected),
-				found: self.ty_name(TypeId::UNIT),
-				span: self.ast[expr_id].span,
-			});
-		}
 
-		self.expr_types[expr_id] = expected;
-		expected
+		self.expr_types[expr_id] = result_ty;
+		result_ty
 	}
 
 	fn is_implicit_err_call(&self, callee: ExprId) -> bool {
@@ -288,7 +294,7 @@ impl Checker<'_> {
 				let inner_ty = self.check_expr(*inner);
 				match op {
 					UnaryOp::Neg => {
-						if !matches!(inner_ty, TypeId::INT | TypeId::FLOAT | TypeId::UNKNOWN) {
+						if !matches!(inner_ty, TypeId::INT | TypeId::FLOAT | TypeId::UNKNOWN | TypeId::NEVER) {
 							self.errors.push(SemaError::InvalidUnaryOperand {
 								op: "-",
 								found: self.ty_name(inner_ty),
@@ -298,7 +304,7 @@ impl Checker<'_> {
 						inner_ty
 					}
 					UnaryOp::Not => {
-						if !matches!(inner_ty, TypeId::BOOL | TypeId::UNKNOWN) {
+						if !matches!(inner_ty, TypeId::BOOL | TypeId::UNKNOWN | TypeId::NEVER) {
 							self.errors.push(SemaError::InvalidUnaryOperand {
 								op: "!",
 								found: self.ty_name(inner_ty),
@@ -335,7 +341,7 @@ impl Checker<'_> {
 				else_branch,
 			} => {
 				let cond_ty = self.check_expr(*cond);
-				if cond_ty != TypeId::BOOL && cond_ty != TypeId::UNKNOWN {
+				if !matches!(cond_ty, TypeId::BOOL | TypeId::UNKNOWN | TypeId::NEVER) {
 					self.errors.push(SemaError::IfCondNotBool {
 						found: self.ty_name(cond_ty),
 						span: self.ast[*cond].span,
@@ -386,6 +392,57 @@ impl Checker<'_> {
 			ExprKind::Index { object, index } => self.check_index(expr.span, *object, *index),
 
 			ExprKind::Try(inner) => self.check_try(expr_id, expr.span, *inner),
+
+			ExprKind::Return(expr_opt) => {
+				if let Some(sub_id) = expr_opt {
+					let actual = self.check_expr_expected(*sub_id, self.current_ret_ty);
+					if !self.env.is_assignable(self.current_ret_ty, actual) {
+						self.errors.push(SemaError::TypeMismatch {
+							expected: self.ty_name(self.current_ret_ty),
+							found: self.ty_name(actual),
+							span: self.ast[*sub_id].span,
+						});
+					}
+				} else {
+					let ctor = match self.env.types.kind(self.current_ret_ty) {
+						TypeKind::Option(inner) if self.env.is_assignable(inner, TypeId::UNIT) => {
+							Some(ImplicitEnumCtor::OptionSome)
+						}
+						TypeKind::Result { ok, .. } if self.env.is_assignable(ok, TypeId::UNIT) => {
+							Some(ImplicitEnumCtor::ResultOk)
+						}
+						_ => None,
+					};
+					if let Some(ctor) = ctor {
+						self.implicit_return_ctors[expr_id] = Some(ctor);
+					} else if !self.env.is_assignable(self.current_ret_ty, TypeId::UNIT) {
+						self.errors.push(SemaError::TypeMismatch {
+							expected: self.ty_name(self.current_ret_ty),
+							found: self.ty_name(TypeId::UNIT),
+							span: expr.span,
+						});
+					}
+				}
+				TypeId::NEVER
+			}
+
+			ExprKind::Break => {
+				if self.loop_depth == 0 {
+					self
+						.errors
+						.push(SemaError::BreakOutsideLoop { span: expr.span });
+				}
+				TypeId::NEVER
+			}
+
+			ExprKind::Continue => {
+				if self.loop_depth == 0 {
+					self
+						.errors
+						.push(SemaError::ContinueOutsideLoop { span: expr.span });
+				}
+				TypeId::NEVER
+			}
 
 			ExprKind::Error => TypeId::UNKNOWN,
 		}
@@ -488,7 +545,7 @@ impl Checker<'_> {
 			| BinaryOp::Gte => TypeId::BOOL,
 			BinaryOp::And | BinaryOp::Or => {
 				for (operand, ty) in [(lhs, lhs_ty), (rhs, rhs_ty)] {
-					if ty != TypeId::BOOL && ty != TypeId::UNKNOWN {
+					if !matches!(ty, TypeId::BOOL | TypeId::UNKNOWN | TypeId::NEVER) {
 						self.errors.push(SemaError::LogicalOperandNotBool {
 							found: self.ty_name(ty),
 							span: self.ast[operand].span,
@@ -519,7 +576,7 @@ impl Checker<'_> {
 		let obj_ty = self.check_expr(object);
 		let idx_ty = self.check_expr(index);
 
-		if idx_ty != TypeId::INT && idx_ty != TypeId::UNKNOWN {
+		if !matches!(idx_ty, TypeId::INT | TypeId::UNKNOWN | TypeId::NEVER) {
 			self.errors.push(SemaError::IndexNotInt {
 				found: self.ty_name(idx_ty),
 				span: self.ast[index].span,

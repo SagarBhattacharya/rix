@@ -67,13 +67,6 @@ impl<'src> Parser<'src, '_> {
 		)
 	}
 
-	fn parse_optional_ret_type(&mut self) -> Result<Option<TypeAnn>, ()> {
-		self
-			.eat(Token::Arrow)
-			.then(|| self.parse_type_ann())
-			.transpose()
-	}
-
 	/// `Param = "self" | IDENT [ ":" Type ] ;`
 	fn parse_param(&mut self) -> Result<Param, ()> {
 		if self.at(Token::SelfLower) {
