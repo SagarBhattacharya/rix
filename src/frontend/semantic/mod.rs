@@ -4,7 +4,7 @@ pub mod collect;
 #[cfg(test)]
 mod tests;
 
-use crate::errors::DiagBag;
+use crate::diagnostics::DiagBag;
 use crate::frontend::ParsedUnit;
 use check::types::CheckedModule;
 

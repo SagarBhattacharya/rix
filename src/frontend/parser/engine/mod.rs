@@ -4,7 +4,6 @@ pub mod shared;
 #[cfg(test)]
 mod tests;
 
-use crate::errors::{DiagBag, ParseError};
 use crate::frontend::ast::{
 	AstRepo, ExprId, ExprKind, ItemId, ItemKind, PatternId, PatternKind, Span, StmtId, StmtKind,
 	Symbol,
@@ -13,6 +12,7 @@ use crate::frontend::lexer::Token;
 use logos::Logos;
 use recovery::TokenSet;
 use std::cell::Cell;
+use crate::diagnostics::{DiagBag, ParseError};
 
 #[derive(Debug, Clone, Copy)]
 pub struct SpannedToken {

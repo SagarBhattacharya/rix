@@ -1,4 +1,4 @@
-use crate::errors::ParseError;
+use crate::diagnostics::ParseError;
 use crate::frontend::ast::{
 	EnumDecl, FieldDef, ImplBlock, ImportDecl, ImportItem, ImportKind, InterfaceDecl, ItemId,
 	ItemKind, Program, Span, StructDecl, VariantDef, VariantKind,

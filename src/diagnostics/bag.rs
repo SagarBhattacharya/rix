@@ -1,3 +1,4 @@
+use crate::diagnostics::source::FileId;
 use crate::frontend::ast::Span;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -8,6 +9,7 @@ pub enum Severity {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubLabel {
+	pub file: FileId,
 	pub span: Span,
 	pub message: String,
 }
@@ -16,6 +18,7 @@ pub struct SubLabel {
 pub struct Diagnostic {
 	pub severity: Severity,
 	pub message: String,
+	pub file: FileId,
 	pub primary: Span,
 	pub labels: Vec<SubLabel>,
 }
@@ -25,6 +28,7 @@ impl Diagnostic {
 		Self {
 			severity: Severity::Error,
 			message: message.into(),
+			file: FileId::default(),
 			primary,
 			labels: Vec::new(),
 		}
@@ -34,13 +38,37 @@ impl Diagnostic {
 		Self {
 			severity: Severity::Warning,
 			message: message.into(),
+			file: FileId::default(),
 			primary,
 			labels: Vec::new(),
 		}
 	}
 
+	pub fn in_file(mut self, file: FileId) -> Self {
+		self.file = file;
+		for label in &mut self.labels {
+			label.file = file;
+		}
+		self
+	}
+
 	pub fn with_label(mut self, span: Span, message: impl Into<String>) -> Self {
 		self.labels.push(SubLabel {
+			file: self.file,
+			span,
+			message: message.into(),
+		});
+		self
+	}
+
+	pub fn with_label_in(
+		mut self,
+		file: FileId,
+		span: Span,
+		message: impl Into<String>,
+	) -> Self {
+		self.labels.push(SubLabel {
+			file,
 			span,
 			message: message.into(),
 		});
@@ -50,6 +78,7 @@ impl Diagnostic {
 
 #[derive(Debug, Default, Clone)]
 pub struct DiagBag {
+	current_file: FileId,
 	items: Vec<Diagnostic>,
 }
 
@@ -59,18 +88,33 @@ impl DiagBag {
 	}
 
 	#[inline]
+	pub fn set_current_file(&mut self, file: FileId) {
+		self.current_file = file;
+	}
+
+	#[inline]
+	pub fn current_file(&self) -> FileId {
+		self.current_file
+	}
+
+	#[inline]
 	pub fn push(&mut self, diag: Diagnostic) {
 		self.items.push(diag);
 	}
 
 	#[inline]
 	pub fn emit(&mut self, err: impl Into<Diagnostic>) {
-		self.items.push(err.into());
+		self.items.push(err.into().in_file(self.current_file));
+	}
+
+	#[inline]
+	pub fn emit_in(&mut self, file: FileId, err: impl Into<Diagnostic>) {
+		self.items.push(err.into().in_file(file));
 	}
 
 	#[inline]
 	pub fn err(&mut self, message: impl Into<String>, primary: Span) {
-		self.push(Diagnostic::error(message, primary));
+		self.push(Diagnostic::error(message, primary).in_file(self.current_file));
 	}
 
 	#[inline]
@@ -81,12 +125,16 @@ impl DiagBag {
 		note_span: Span,
 		note_msg: impl Into<String>,
 	) {
-		self.push(Diagnostic::error(message, primary).with_label(note_span, note_msg));
+		self.push(
+			Diagnostic::error(message, primary)
+				.in_file(self.current_file)
+				.with_label(note_span, note_msg),
+		);
 	}
 
 	#[inline]
 	pub fn warn(&mut self, message: impl Into<String>, primary: Span) {
-		self.push(Diagnostic::warning(message, primary));
+		self.push(Diagnostic::warning(message, primary).in_file(self.current_file));
 	}
 
 	#[inline]

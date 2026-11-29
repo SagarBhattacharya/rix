@@ -1,4 +1,4 @@
-use crate::errors::ParseError;
+use crate::diagnostics::ParseError;
 use crate::frontend::ast::{EnumPatternPayload, FieldPattern, PatternId, PatternKind, Span};
 use crate::frontend::lexer::Token;
 use crate::frontend::parser::engine::Parser;

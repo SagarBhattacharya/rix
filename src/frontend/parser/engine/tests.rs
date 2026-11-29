@@ -1,4 +1,4 @@
-use crate::errors::DiagBag;
+use crate::diagnostics::DiagBag;
 use crate::frontend::ast::{AstRepo, Span, TypeAnnKind};
 use crate::frontend::lexer::{Token, TokenKind};
 use crate::frontend::parser::engine::Parser;

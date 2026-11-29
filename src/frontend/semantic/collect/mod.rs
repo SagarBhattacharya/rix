@@ -5,7 +5,7 @@ pub mod types;
 
 use rustc_hash::FxHashMap;
 
-use crate::errors::SemaError;
+use crate::diagnostics::SemaError;
 use crate::frontend::ast::{AstRepo, ItemKind, Param, Program, Span, Symbol, TypeAnn};
 use crate::frontend::semantic::collect::types::{NominalKind, TypeId, resolve_type_ann};
 use syms::SymbolEnv;

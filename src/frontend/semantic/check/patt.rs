@@ -1,7 +1,7 @@
 use rustc_hash::FxHashSet;
 
 use crate::FxIndexMap;
-use crate::errors::SemaError;
+use crate::diagnostics::SemaError;
 use crate::frontend::ast::{
 	EnumInitPayload, EnumPatternPayload, ExprId, FieldInit, MatchArm, PatternId, PatternKind, Span,
 	Symbol,

@@ -3,13 +3,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use ariadne::{Color, Label, Report, ReportKind, Source};
 use clap::{Parser as CliParser, Subcommand};
 use thiserror::Error;
 
 use rix::backend::codegen::emit_qbe;
 use rix::backend::rix_ir::lower::RixModuleBuilder;
-use rix::errors::{DiagBag, Diagnostic, Severity};
+use rix::diagnostics::{render_diagnostics, SourceMap, DiagBag};
 use rix::frontend::{parse_source, semantic};
 
 #[derive(CliParser)]
@@ -95,14 +94,16 @@ fn run_file(source_path: &Path, emit_ir: bool, emit_ssa: bool) -> Result<u8, Com
 		source,
 	})?;
 
+	let mut sources = SourceMap::new();
+	let file_id = sources.add(source_path.display().to_string(), src);
+
 	let runtime_lib = ensure_runtime_lib()?;
-	let filename = source_path.to_string_lossy();
 	let bin_path = compile_source(
 		out_dir,
 		&runtime_lib,
-		&filename,
+		&sources,
+		file_id,
 		slug,
-		&src,
 		emit_ir,
 		emit_ssa,
 	)?;
@@ -145,18 +146,21 @@ fn ensure_runtime_lib() -> Result<PathBuf, CompileError> {
 fn compile_source(
 	out_dir: &Path,
 	runtime_obj: &Path,
-	filename: &str,
+	sources: &SourceMap,
+	file_id: rix::diagnostics::FileId,
 	slug: &str,
-	src: &str,
 	emit_ir: bool,
 	emit_ssa: bool,
 ) -> Result<PathBuf, CompileError> {
 	let mut diag = DiagBag::new();
+	diag.set_current_file(file_id);
+
+	let src = sources.buffer(file_id).as_str();
 	let parsed = parse_source(src, &mut diag);
 	let checked = semantic::analyze(&parsed, &mut diag);
 
 	if diag.has_errors() {
-		render_diagnostics(filename, src, diag.items());
+		render_diagnostics(sources, diag.items());
 		return Err(CompileError::DiagnosticsFailed(diag.error_count()));
 	}
 
@@ -196,36 +200,6 @@ fn compile_source(
 	)?;
 
 	Ok(bin_path)
-}
-
-fn render_diagnostics(filename: &str, src: &str, diagnostics: &[Diagnostic]) {
-	let source = Source::from(src);
-	for diag in diagnostics {
-		let primary_range = (diag.primary.start as usize)..(diag.primary.end as usize);
-		let (kind, primary_color) = match diag.severity {
-			Severity::Error => (ReportKind::Error, Color::Red),
-			Severity::Warning => (ReportKind::Warning, Color::Yellow),
-		};
-
-		let mut report = Report::build(kind, (filename, primary_range.clone()))
-			.with_message(&diag.message)
-			.with_label(
-				Label::new((filename, primary_range))
-					.with_message(&diag.message)
-					.with_color(primary_color),
-			);
-
-		for sub in &diag.labels {
-			let sub_range = (sub.span.start as usize)..(sub.span.end as usize);
-			report = report.with_label(
-				Label::new((filename, sub_range))
-					.with_message(&sub.message)
-					.with_color(Color::Blue),
-			);
-		}
-
-		report.finish().eprint((filename, &source)).ok();
-	}
 }
 
 fn run_cmd(cmd: &mut Command, step: &str) -> Result<(), CompileError> {

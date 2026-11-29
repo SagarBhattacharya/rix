@@ -1,6 +1,6 @@
 use rustc_hash::FxHashMap;
 
-use crate::errors::SemaError;
+use crate::diagnostics::SemaError;
 use crate::frontend::ast::{FnDecl, ImplBlock, Span, Symbol};
 use crate::frontend::semantic::collect::syms::{FnSigInfo, ImplInfo, InterfaceInfo};
 use crate::frontend::semantic::collect::types::TypeId;

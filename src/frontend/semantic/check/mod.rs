@@ -7,7 +7,7 @@ pub mod types;
 use rustc_hash::FxHashMap;
 use typed_index_collections::{TiVec, ti_vec};
 
-use crate::errors::SemaError;
+use crate::diagnostics::SemaError;
 use crate::frontend::ast::{
 	AstRepo, ExprId, FnDecl, ItemKind, Param, Program, Span, StmtId, Symbol, TypeAnn,
 };

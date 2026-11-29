@@ -1,5 +1,5 @@
 use crate::FxIndexSet;
-use crate::errors::SemaError;
+use crate::diagnostics::SemaError;
 use crate::frontend::ast::{AstRepo, Span, Symbol, TypeAnn, TypeAnnKind};
 
 /// Dense, `Copy` handle to an interned type stored inside a [`TypePool`].

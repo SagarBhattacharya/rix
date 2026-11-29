@@ -3,7 +3,7 @@ use rustc_hash::FxHashMap;
 
 use crate::FxIndexMap;
 use crate::backend::rix_ir::StructLayout;
-use crate::errors::SemaError;
+use crate::diagnostics::SemaError;
 use crate::frontend::ast::{
 	EnumDecl, FieldDef, FnDecl, InterfaceDecl, ItemKind, Param, Program, Span, StructDecl, Symbol,
 	VariantKind,

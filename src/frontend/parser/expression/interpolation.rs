@@ -1,4 +1,4 @@
-use crate::errors::ParseError;
+use crate::diagnostics::ParseError;
 use crate::frontend::ast::{BinaryOp, ExprId, ExprKind, Span};
 use crate::frontend::lexer::scan_interpolation_brace;
 use crate::frontend::parser::engine::Parser;

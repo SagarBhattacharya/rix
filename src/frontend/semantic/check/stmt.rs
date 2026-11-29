@@ -1,4 +1,4 @@
-use crate::errors::SemaError;
+use crate::diagnostics::SemaError;
 use crate::frontend::ast::{AssignOp, Block, ExprId, ExprKind, StmtId, StmtKind};
 use crate::frontend::semantic::check::types::VarAccess;
 use crate::frontend::semantic::check::{Checker, LocalBinding};

@@ -1,6 +1,6 @@
 use rix_abi::{BuiltinFn, IntrinsicMethod};
 
-use crate::errors::SemaError;
+use crate::diagnostics::SemaError;
 use crate::frontend::ast::{EnumInitPayload, ExprId, ExprKind, Span, Symbol};
 use crate::frontend::semantic::check::Checker;
 use crate::frontend::semantic::check::types::Callee;

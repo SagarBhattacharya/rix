@@ -1,4 +1,4 @@
-use crate::errors::ParseError;
+use crate::diagnostics::ParseError;
 use crate::frontend::ast::{AssignOp, ExprId, ExprKind, Span, StmtId, StmtKind};
 use crate::frontend::lexer::Token;
 use crate::frontend::parser::engine::Parser;

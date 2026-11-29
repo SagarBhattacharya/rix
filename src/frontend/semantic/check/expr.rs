@@ -1,6 +1,6 @@
 use rustc_hash::FxHashSet;
 
-use crate::errors::SemaError;
+use crate::diagnostics::SemaError;
 use crate::frontend::ast::{BinaryOp, ExprId, ExprKind, FieldInit, Span, Symbol, UnaryOp};
 use crate::frontend::semantic::check::types::{Callee, ImplicitEnumCtor, TryKind, VarAccess};
 use crate::frontend::semantic::check::{Checker, LocalBinding};

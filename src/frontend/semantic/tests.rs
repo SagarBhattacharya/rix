@@ -1,4 +1,4 @@
-use crate::errors::{DiagBag, SemaError};
+use crate::diagnostics::{DiagBag, SemaError};
 use crate::frontend::ast::{ExprId, ExprKind, ItemKind, Span, StmtKind};
 use crate::frontend::semantic::check::types::{
 	Callee, CheckedModule, ImplicitEnumCtor, TryKind, VarAccess,
