@@ -6,7 +6,8 @@ mod tests;
 
 use crate::diagnostics::{DiagBag, ParseError};
 use crate::parser::ast::{
-	AstRepo, ExprId, ExprKind, ItemId, ItemKind, PatternId, PatternKind, Span, StmtId, StmtKind,
+	AstRepo, ExprId, ExprKind, ItemId, ItemKind,
+	PatternId, PatternKind, Span, StmtId, StmtKind,
 	Symbol,
 };
 use crate::parser::lexer::Token;
