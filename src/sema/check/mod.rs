@@ -15,7 +15,7 @@ use crate::parser::ast::{
 use crate::sema::collect::CollectedGraph;
 use crate::sema::defs::{DefId, DefRegistry, EnumId, FnSigInfo, InterfaceId, ModuleScope};
 use crate::sema::loader::{ModuleGraph, ModuleId};
-use crate::sema::types::{TypeId, resolve_type_ann};
+use crate::sema::types::{resolve_type_ann, TypeId, TypeKind};
 use types::{Callee, CheckedGraph, CheckedModule, ImplicitEnumCtor, TryKind, VarAccess};
 
 #[derive(Debug, Clone, Copy)]
@@ -258,16 +258,28 @@ impl<'a> Checker<'a> {
 		}
 
 		let body_ty = self.check_block_expected(&decl.body, sig.ret_type);
-		if decl.body.tail_expr.is_some() && !self.registry.is_assignable(sig.ret_type, body_ty) {
-			self.errors.push(SemaError::TypeMismatch {
-				expected: self.ty_name(sig.ret_type),
-				found: self.ty_name(body_ty),
-				span: decl
-					.body
-					.tail_expr
-					.map_or(decl.body.span, |e| self.ast[e].span),
-			});
+		let can_fallthrough_unit = body_ty == TypeId::UNIT
+			&& matches!(
+				self.registry.types.kind(sig.ret_type),
+				TypeKind::Option(inner) | TypeKind::Result { ok: inner, .. }
+					if self.registry.is_assignable(inner, TypeId::UNIT)
+			);
+
+		if !self.registry.is_assignable(sig.ret_type, body_ty) && !can_fallthrough_unit {
+			if let Some(tail) = decl.body.tail_expr {
+				self.errors.push(SemaError::TypeMismatch {
+					expected: self.ty_name(sig.ret_type),
+					found: self.ty_name(body_ty),
+					span: self.ast[tail].span,
+				});
+			} else {
+				self.errors.push(SemaError::MissingReturn {
+					expected: self.ty_name(sig.ret_type),
+					span: decl.body.span,
+				});
+			}
 		}
+
 		self.pop_scope();
 		self.current_ret_ty = prev_ret;
 		self.self_ty = prev_self;

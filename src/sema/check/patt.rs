@@ -300,11 +300,13 @@ impl Checker<'_> {
 		self.exhaustive_matches[match_id] = exhaustive;
 
 		let out_ty = match (expected, unified_body_ty) {
-			(Some(_), Some(TypeId::NEVER)) => TypeId::NEVER,
+			(Some(_), Some(TypeId::NEVER)) if exhaustive => TypeId::NEVER,
 			(Some(exp), _) => exp,
+			(None, Some(ty)) if ty == TypeId::NEVER && !exhaustive => TypeId::UNKNOWN,
 			(None, Some(ty)) => ty,
 			(None, None) => TypeId::UNKNOWN,
 		};
+
 		self.expr_types[match_id] = out_ty;
 		out_ty
 	}

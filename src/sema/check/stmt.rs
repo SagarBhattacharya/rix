@@ -12,13 +12,27 @@ impl Checker<'_> {
 	pub(super) fn check_block_expected(&mut self, block: &Block, expected: TypeId) -> TypeId {
 		self.push_scope();
 		let mut diverges = false;
+		let mut warned_unreachable = false;
+
 		for &stmt_id in &block.stmts {
+			if diverges && !warned_unreachable {
+				self.errors.push(SemaError::UnreachableCode {
+					span: self.ast[stmt_id].span,
+				});
+				warned_unreachable = true;
+			}
 			if self.check_stmt(stmt_id) == TypeId::NEVER {
 				diverges = true;
 			}
 		}
+
 		let tail_ty = match block.tail_expr {
 			Some(expr_id) => {
+				if diverges && !warned_unreachable {
+					self.errors.push(SemaError::UnreachableCode {
+						span: self.ast[expr_id].span,
+					});
+				}
 				let ty = self.check_expr_expected(expr_id, expected);
 				if diverges { TypeId::NEVER } else { ty }
 			}

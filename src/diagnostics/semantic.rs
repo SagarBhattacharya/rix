@@ -526,6 +526,12 @@ pub enum SemaError {
 		span: Span,
 	},
 
+	#[error("missing return value: expected `{expected}`")]
+	MissingReturn { expected: String, span: Span },
+
+	#[error("unreachable code")]
+	UnreachableCode { span: Span },
+
 	#[error("cannot redefine built-in type `{name}`")]
 	ReservedBuiltinType { name: String, span: Span },
 
@@ -689,8 +695,11 @@ impl From<SemaError> for Diagnostic {
 			| SemaError::PrivateImportItem { span, .. }
 			| SemaError::DuplicateImportBinding { span, .. }
 			| SemaError::PrivateMethod { span, .. }
+			| SemaError::MissingReturn { span, .. }
 			| SemaError::NotCallableInModule { span, .. }
 			| SemaError::NonExhaustiveMatch { span, .. } => Diagnostic::error(msg, span),
+
+			SemaError::UnreachableCode { span } => Diagnostic::warning(msg, span),
 		}
 	}
 }

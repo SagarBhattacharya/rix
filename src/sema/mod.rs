@@ -22,7 +22,7 @@ mod tests {
 	use rustc_hash::FxHashMap;
 
 	use super::*;
-	use crate::diagnostics::SourceBuffer;
+	use crate::diagnostics::{render_diagnostics, SourceBuffer};
 	use loader::fs::FileProvider;
 	use loader::{LoaderConfig, load_graph};
 
@@ -160,6 +160,77 @@ mod tests {
 			diag.items()[2]
 				.message
 				.contains("method `hidden_method` on `User` is private")
+		);
+	}
+
+	#[test]
+	fn enforces_definite_returns_and_warns_on_unreachable_code() {
+		let mut fs = MemoryFs::default();
+		fs.add(
+			"/app/main.rix",
+			r#"
+				fn missing_else_tail(flag: Bool) -> Int {
+					if flag {
+						return 1;
+					}
+				}
+
+				fn missing_return_stmt(flag: Bool) -> Int {
+					if flag {
+						return 1;
+					}
+					var x = 0;
+				}
+
+				fn valid_branches(flag: Bool) -> Int {
+					if flag {
+						return 1;
+					} else {
+						return 2;
+					}
+				}
+
+				fn with_dead_code() -> Int {
+					return 10;
+					final x = 20;
+					x
+				}
+
+				fn fallible_unit() throws Str {}
+
+				fn main() -> Int { 0 }
+			"#,
+		);
+
+		let mut sources = SourceMap::new();
+		let mut diag = DiagBag::new();
+		let graph = load_graph(
+			Path::new("/app/main.rix"),
+			&LoaderConfig::default(),
+			&fs,
+			&mut sources,
+			&mut diag,
+		)
+			.expect("graph loads");
+
+		let _ = analyze_graph(&graph, &sources, &mut diag);
+		assert_eq!(diag.error_count(), 2);
+		assert!(
+			diag.items()[0]
+				.message
+				.contains("mismatched types: expected `Int`, found `Unit`")
+		);
+		assert!(
+			diag.items()[1]
+				.message
+				.contains("missing return value: expected `Int`")
+		);
+		assert!(
+			diag
+				.items()
+				.iter()
+				.any(|d| d.severity == crate::diagnostics::Severity::Warning
+					&& d.message.contains("unreachable code"))
 		);
 	}
 }
