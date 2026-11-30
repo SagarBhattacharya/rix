@@ -133,8 +133,14 @@ impl RixModuleBuilder {
 		self_sym: Option<Symbol>,
 		ret_ty: TypeId,
 	) -> RixProcedure {
-		let mut builder =
-			RixProcedureBuilder::new(interner, ast, registry, resolved, &mut self.module, proc_name);
+		let mut builder = RixProcedureBuilder::new(
+			interner,
+			ast,
+			registry,
+			resolved,
+			&mut self.module,
+			proc_name,
+		);
 
 		let entry = builder.new_block("entry");
 		builder.switch_to(entry);
@@ -196,7 +202,11 @@ fn lower_itable(interner: &Rodeo, registry: &DefRegistry, imp: &ImplInfo) -> Opt
 	match imp.interface_id {
 		Some(iface_id) => {
 			let iface_def = registry.interface_def(iface_id);
-			let iface_str = format!("iface_{}_{}", iface_id.0, interner.resolve(&iface_def.meta.name));
+			let iface_str = format!(
+				"iface_{}_{}",
+				iface_id.0,
+				interner.resolve(&iface_def.meta.name)
+			);
 
 			let mut methods = Vec::with_capacity(iface_def.info.methods.len());
 			let mut method_names = Vec::with_capacity(iface_def.info.methods.len());

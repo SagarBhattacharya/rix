@@ -151,7 +151,10 @@ impl Checker<'_> {
 				args,
 				&arg_types,
 			);
-			self.call_targets[expr_id] = Some(Callee::AssocFn { target_ty, method: member });
+			self.call_targets[expr_id] = Some(Callee::AssocFn {
+				target_ty,
+				method: member,
+			});
 			return entry.sig.ret_type;
 		}
 
@@ -194,8 +197,7 @@ impl Checker<'_> {
 		let member_str = self.sym_name(member);
 		let mod_name = self.sources.name(target_mod).to_string();
 
-		let Some(&(def_id, is_pub, def_span)) =
-			self.all_scopes[target_mod].declared_items.get(&member)
+		let Some(&(def_id, is_pub, def_span)) = self.all_scopes[target_mod].declared_items.get(&member)
 		else {
 			for &arg in args {
 				self.check_expr(arg);
@@ -235,7 +237,14 @@ impl Checker<'_> {
 
 		let sig = self.registry.fn_def(fn_id).info.clone();
 		let arg_types = self.check_args_expected(args, &sig.params);
-		self.verify_call_args(call_id_span(self.ast, call_id), member_str, &sig.params, sig.span, args, &arg_types);
+		self.verify_call_args(
+			call_id_span(self.ast, call_id),
+			member_str,
+			&sig.params,
+			sig.span,
+			args,
+			&arg_types,
+		);
 
 		self.call_targets[call_id] = Some(Callee::UserFn(fn_id));
 		sig.ret_type
@@ -268,13 +277,7 @@ impl Checker<'_> {
 
 		// 3. Dynamic dispatch on an interface-typed receiver (`s: Shape`).
 		if let TypeKind::Interface(iface_raw) = self.registry.types.kind(recv_ty) {
-			return self.check_interface_method(
-				call_id,
-				call_span,
-				InterfaceId(iface_raw),
-				method,
-				args,
-			);
+			return self.check_interface_method(call_id, call_span, InterfaceId(iface_raw), method, args);
 		}
 
 		// 4. Static dispatch on concrete `Struct` or `Enum`.
@@ -436,13 +439,12 @@ impl Checker<'_> {
 			.filter(|imp| {
 				imp.target_ty == recv_ty
 					&& imp.interface_id.is_some_and(|iid| {
-					self
-						.scope
-						.types
-						.values()
-						.any(|def| *def == DefId::Interface(iid))
-				})
-					&& imp.methods.contains_key(&method)
+						self
+							.scope
+							.types
+							.values()
+							.any(|def| *def == DefId::Interface(iid))
+					}) && imp.methods.contains_key(&method)
 			})
 			.cloned()
 			.collect();

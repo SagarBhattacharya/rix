@@ -2,9 +2,16 @@
    IDENT, INT, FLOAT, BOOL, and string fragments are lexer tokens. *)
 
 Program       = { Item } EOF ;
-Item          = FnDecl | StructDecl | EnumDecl | InterfaceDecl | ImplBlock ;
+Item          = ImportDecl
+              | [ "pub" ] ( FnDecl | StructDecl | EnumDecl | InterfaceDecl )
+              | ImplBlock ;
 
-FnDecl        = "fn" IDENT "(" [ ParamList ] ")" [ "->" Type ]
+ImportDecl    = "import" ( STRING [ "as" IDENT ]
+                         | "{" ImportItemList "}" "from" STRING ) ";" ;
+ImportItemList = ImportItem { "," ImportItem } [ "," ] ;
+ImportItem    = IDENT [ "as" IDENT ] ;
+
+FnDecl        = [ "pub" ] "fn" IDENT "(" [ ParamList ] ")" [ "->" Type ]
                 [ "throws" Type ] Block ;
 FnSig         = "fn" IDENT "(" [ ParamList ] ")" [ "->" Type ]
                 [ "throws" Type ] [ ";" ] ;
@@ -44,7 +51,7 @@ Unary         = ( "!" | "-" | "move" ) Unary | Postfix ;
 Postfix       = Primary { "(" [ ArgList ] ")" | "." IDENT [ "(" [ ArgList ] ")" ]
                           | "[" Expr "]" | "?" } ;
 Primary       = INT | FLOAT | BOOL | String | List | StructInit | EnumInit
-              | IDENT | "self" | "(" Expr ")" | BlockExpr ;
+              | PathCall | IDENT | "self" | "(" Expr ")" | BlockExpr ;
 ArgList       = Expr { "," Expr } [ "," ] ;
 BlockExpr     = IfExpr | MatchExpr | Block ;
 IfExpr        = "if" ExprNoStruct Block [ "else" ( IfExpr | Block ) ] ;
@@ -62,8 +69,9 @@ FieldPattern  = IDENT [ ":" Pattern ] ;
 
 StructInit    = IDENT "{" [ FieldInitList ] "}" ;
 EnumInit      = IDENT "::" IDENT [ "(" [ ArgList ] ")" | "{" [ FieldInitList ] "}" ] ;
+PathCall      = IDENT "::" IDENT "(" [ ArgList ] ")" ;
 FieldInitList = FieldInit { "," FieldInit } [ "," ] ;
 FieldInit     = IDENT ":" Expr ;
 List          = "[" [ ArgList ] "]" ;
 Literal       = INT | FLOAT | BOOL | String ;
-String        = '"' { StrText | "$" IDENT | "${" Expr "}" } '"' ;
+String        = '"' { StrText | "$" IDENT \vert{} "${" Expr "}" } '"' ;

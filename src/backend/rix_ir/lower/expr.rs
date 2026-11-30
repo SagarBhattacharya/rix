@@ -330,8 +330,7 @@ impl RixProcedureBuilder<'_> {
 			} => self.lower_if(*cond, then_branch, *else_branch),
 
 			ExprKind::StructInit { fields, .. } => {
-				let TypeKind::Struct(type_id) =
-					self.registry.types.kind(self.inner_expr_type(expr_id))
+				let TypeKind::Struct(type_id) = self.registry.types.kind(self.inner_expr_type(expr_id))
 				else {
 					unreachable!("semantic analysis verified struct initializer type");
 				};

@@ -9,7 +9,9 @@ use rustc_hash::FxHashMap;
 use typed_index_collections::{TiVec, ti_vec};
 
 use crate::diagnostics::{DiagBag, SemaError, SourceMap};
-use crate::parser::ast::{AstRepo, ExprId, FnDecl, ItemKind, Param, PatternId, Program, Span, StmtId, Symbol, TypeAnn};
+use crate::parser::ast::{
+	AstRepo, ExprId, FnDecl, ItemKind, Param, PatternId, Program, Span, StmtId, Symbol, TypeAnn,
+};
 use crate::sema::collect::CollectedGraph;
 use crate::sema::defs::{DefId, DefRegistry, EnumId, FnSigInfo, InterfaceId, ModuleScope};
 use crate::sema::loader::{ModuleGraph, ModuleId};

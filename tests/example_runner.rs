@@ -41,7 +41,13 @@ fn run_all_examples() {
 			package_root: Some(case.package_root.clone()),
 		};
 
-		let bin_path = compile_example(&work_dir, &runtime_lib, &case.slug, &case.entry_path, &config);
+		let bin_path = compile_example(
+			&work_dir,
+			&runtime_lib,
+			&case.slug,
+			&case.entry_path,
+			&config,
+		);
 		let output = Command::new(&bin_path)
 			.output()
 			.unwrap_or_else(|e| panic!("failed to execute {}: {e}", bin_path.display()));

@@ -92,14 +92,7 @@ fn run_file(source_path: &Path, emit_ir: bool, emit_ssa: bool) -> Result<u8, Com
 	})?;
 
 	let runtime_lib = ensure_runtime_lib()?;
-	let bin_path = compile_source(
-		out_dir,
-		&runtime_lib,
-		source_path,
-		slug,
-		emit_ir,
-		emit_ssa,
-	)?;
+	let bin_path = compile_source(out_dir, &runtime_lib, source_path, slug, emit_ir, emit_ssa)?;
 
 	let status = Command::new(&bin_path)
 		.status()

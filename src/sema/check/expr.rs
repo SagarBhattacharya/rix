@@ -49,17 +49,17 @@ impl Checker<'_> {
 				TypeKind::Option(inner) | TypeKind::Result { ok: inner, .. }
 					if self.registry.is_assignable(inner, TypeId::UNIT)
 			) =>
-				{
-					self.check_expr(expr_id);
-					let ctor = match self.registry.types.kind(expected) {
-						TypeKind::Option(_) => ImplicitEnumCtor::OptionSome,
-						TypeKind::Result { .. } => ImplicitEnumCtor::ResultOk,
-						_ => unreachable!(),
-					};
-					self.implicit_enum_ctors[expr_id] = Some(ctor);
-					self.expr_types[expr_id] = expected;
-					return expected;
-				}
+			{
+				self.check_expr(expr_id);
+				let ctor = match self.registry.types.kind(expected) {
+					TypeKind::Option(_) => ImplicitEnumCtor::OptionSome,
+					TypeKind::Result { .. } => ImplicitEnumCtor::ResultOk,
+					_ => unreachable!(),
+				};
+				self.implicit_enum_ctors[expr_id] = Some(ctor);
+				self.expr_types[expr_id] = expected;
+				return expected;
+			}
 			ExprKind::If {
 				cond,
 				then_branch,
@@ -415,7 +415,10 @@ impl Checker<'_> {
 					};
 					if let Some(ctor) = ctor {
 						self.implicit_return_ctors[expr_id] = Some(ctor);
-					} else if !self.registry.is_assignable(self.current_ret_ty, TypeId::UNIT) {
+					} else if !self
+						.registry
+						.is_assignable(self.current_ret_ty, TypeId::UNIT)
+					{
 						self.errors.push(SemaError::TypeMismatch {
 							expected: self.ty_name(self.current_ret_ty),
 							found: self.ty_name(TypeId::UNIT),

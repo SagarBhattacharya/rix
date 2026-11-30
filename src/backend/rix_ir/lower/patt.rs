@@ -18,8 +18,10 @@ impl RixProcedureBuilder<'_> {
 		payload: &EnumInitPayload,
 	) -> ValueId {
 		let (enum_id, variant_idx, slot_values) = if let Some((enum_id, variant_idx)) =
-			builtin_enum_variant(self.interner.resolve(&enum_name), self.interner.resolve(&variant))
-		{
+			builtin_enum_variant(
+				self.interner.resolve(&enum_name),
+				self.interner.resolve(&variant),
+			) {
 			let slots = match payload {
 				EnumInitPayload::Unit => Vec::new(),
 				EnumInitPayload::Tuple(exprs) => exprs.iter().map(|&e| self.lower_expr(e)).collect(),
@@ -27,8 +29,7 @@ impl RixProcedureBuilder<'_> {
 			};
 			(enum_id, variant_idx, slots)
 		} else {
-			let TypeKind::Enum(enum_raw) = self.registry.types.kind(self.inner_expr_type(expr_id))
-			else {
+			let TypeKind::Enum(enum_raw) = self.registry.types.kind(self.inner_expr_type(expr_id)) else {
 				unreachable!("semantic analysis verified enum initializer type");
 			};
 
@@ -182,9 +183,10 @@ impl RixProcedureBuilder<'_> {
 				variant,
 				payload,
 			} => {
-				if let Some((enum_id, variant_idx)) =
-					builtin_enum_variant(self.interner.resolve(enum_name), self.interner.resolve(variant))
-				{
+				if let Some((enum_id, variant_idx)) = builtin_enum_variant(
+					self.interner.resolve(enum_name),
+					self.interner.resolve(variant),
+				) {
 					self.emit_enum_tag_branch(val, enum_id, variant_idx, on_fail);
 					match payload {
 						EnumPatternPayload::Unit => {}

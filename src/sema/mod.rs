@@ -9,11 +9,7 @@ use check::types::CheckedGraph;
 use loader::ModuleGraph;
 
 /// Runs multi-module declaration collection and type checking across `graph`.
-pub fn analyze_graph(
-	graph: &ModuleGraph,
-	sources: &SourceMap,
-	diag: &mut DiagBag,
-) -> CheckedGraph {
+pub fn analyze_graph(graph: &ModuleGraph, sources: &SourceMap, diag: &mut DiagBag) -> CheckedGraph {
 	let collected = collect::collect_graph(graph, sources, diag);
 	check::check_graph(graph, sources, collected, diag)
 }
@@ -100,7 +96,7 @@ mod tests {
 			&mut sources,
 			&mut diag,
 		)
-			.expect("graph loads");
+		.expect("graph loads");
 		assert!(!diag.has_errors());
 
 		let checked = analyze_graph(&graph, &sources, &mut diag);
@@ -146,12 +142,24 @@ mod tests {
 			&mut sources,
 			&mut diag,
 		)
-			.expect("graph loads");
+		.expect("graph loads");
 
 		let _ = analyze_graph(&graph, &sources, &mut diag);
 		assert_eq!(diag.error_count(), 3);
-		assert!(diag.items()[0].message.contains("`hidden_fn` in module `users/db.rix` is private"));
-		assert!(diag.items()[1].message.contains("method `hidden_ctor` on `User` is private"));
-		assert!(diag.items()[2].message.contains("method `hidden_method` on `User` is private"));
+		assert!(
+			diag.items()[0]
+				.message
+				.contains("`hidden_fn` in module `users/db.rix` is private")
+		);
+		assert!(
+			diag.items()[1]
+				.message
+				.contains("method `hidden_ctor` on `User` is private")
+		);
+		assert!(
+			diag.items()[2]
+				.message
+				.contains("method `hidden_method` on `User` is private")
+		);
 	}
 }
