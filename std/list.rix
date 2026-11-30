@@ -1,4 +1,4 @@
-pub fn sum(items: List[Int]) -> Int {
+pub fn sum(items: List<Int>) -> Int {
 	var total = 0;
 	for x in items {
 		total += x;
@@ -6,7 +6,7 @@ pub fn sum(items: List[Int]) -> Int {
 	total
 }
 
-pub fn contains(items: List[Int], target: Int) -> Bool {
+pub fn contains(items: List<Int>, target: Int) -> Bool {
 	for x in items {
 		if x == target {
 			return true;
@@ -15,8 +15,8 @@ pub fn contains(items: List[Int], target: Int) -> Bool {
 	false
 }
 
-pub fn reverse_copy(items: List[Int]) -> List[Int] {
-	var out: List[Int] = [];
+pub fn reverse_copy(items: List<Int>) -> List<Int> {
+	var out: List<Int> = [];
 	var i = items.len() - 1;
 	while i >= 0 {
 		out.push(items[i]);

@@ -53,15 +53,19 @@ impl Parser<'_, '_> {
 
 	fn parse_ident_pattern(&mut self) -> Result<PatternId, ()> {
 		let start = self.span().start;
-		match self.parse_ident_head(true, Self::parse_pattern, Self::parse_field_pattern)? {
+		match self.parse_ident_head(true, false, Self::parse_pattern, Self::parse_field_pattern)? {
 			IdentHead::Plain { name, span } => Ok(self.alloc_pattern(PatternKind::Ident(name), span)),
-			IdentHead::Struct { name, fields, end } => {
-				Ok(self.alloc_pattern(PatternKind::Struct { name, fields }, Span::new(start, end)))
+			IdentHead::TurbofishCall { .. } => {
+				unreachable!("turbofish is disabled in patterns")
 			}
+			IdentHead::Struct {
+				name, fields, end, ..
+			} => Ok(self.alloc_pattern(PatternKind::Struct { name, fields }, Span::new(start, end))),
 			IdentHead::EnumUnit {
 				enum_name,
 				variant,
 				end,
+				..
 			} => Ok(self.alloc_pattern(
 				PatternKind::Enum {
 					enum_name,
@@ -75,6 +79,7 @@ impl Parser<'_, '_> {
 				variant,
 				items,
 				end,
+				..
 			} => Ok(self.alloc_pattern(
 				PatternKind::Enum {
 					enum_name,
@@ -88,6 +93,7 @@ impl Parser<'_, '_> {
 				variant,
 				fields,
 				end,
+				..
 			} => Ok(self.alloc_pattern(
 				PatternKind::Enum {
 					enum_name,

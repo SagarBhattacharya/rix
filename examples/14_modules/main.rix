@@ -20,7 +20,7 @@ fn load_and_print(id: Int) -> Int throws DbErr {
 }
 
 fn main() -> Int {
-	var scores: List[Int] = [];
+	var scores: List<Int> = [];
 
 	match load_and_print(1) {
 		Result::Ok(s) => scores.push(s),

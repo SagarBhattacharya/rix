@@ -7,27 +7,33 @@ Item          = ImportDecl
               | ImplBlock ;
 
 ImportDecl    = "import" ( STRING [ "as" IDENT ]
-                         | "{" ImportItemList "}" "from" STRING ) ";" ;
+              | "{" ImportItemList "}" "from" STRING ) ";" ;
 ImportItemList = ImportItem { "," ImportItem } [ "," ] ;
 ImportItem    = IDENT [ "as" IDENT ] ;
 
-FnDecl        = [ "pub" ] "fn" IDENT "(" [ ParamList ] ")" [ "->" Type ]
-                [ "throws" Type ] Block ;
-FnSig         = "fn" IDENT "(" [ ParamList ] ")" [ "->" Type ]
-                [ "throws" Type ] [ ";" ] ;
+TypeParams    = "<" TypeParamList ">" ;
+TypeParamList = TypeParam { "," TypeParam } [ "," ] ;
+TypeParam     = IDENT [ ":" Type { "+" Type } ] ;
+Turbofish     = "::" "<" [ TypeList ] ">" ;
+
+FnDecl        = [ "pub" ] "fn" IDENT [ TypeParams ] "(" [ ParamList ] ")"
+                [ "->" Type ] [ "throws" Type ] Block ;
+FnSig         = "fn" IDENT [ TypeParams ] "(" [ ParamList ] ")"
+                [ "->" Type ] [ "throws" Type ] [ ";" ] ;
 ParamList     = Param { "," Param } [ "," ] ;
 Param         = "self" | IDENT [ ":" Type ] ;
 
-StructDecl    = "struct" IDENT "{" [ FieldList ] "}" ;
-EnumDecl      = "enum" IDENT "{" [ VariantList ] "}" ;
-InterfaceDecl = "interface" IDENT "{" { FnSig } "}" ;
-ImplBlock     = "impl" IDENT [ "for" IDENT ] "{" { FnDecl } "}" ;
+StructDecl    = "struct" IDENT [ TypeParams ] "{" [ FieldList ] "}" ;
+EnumDecl      = "enum" IDENT [ TypeParams ] "{" [ VariantList ] "}" ;
+InterfaceDecl = "interface" IDENT [ TypeParams ] "{" { FnSig } "}" ;
+ImplBlock     = "impl" [ TypeParams ] IDENT [ "for" IDENT ] [ "<" [ TypeList ] ">" ]
+                "{" { FnDecl } "}" ;
 FieldList     = Field { "," Field } [ "," ] ;
 Field         = IDENT ":" Type ;
 VariantList   = Variant { "," Variant } [ "," ] ;
 Variant       = IDENT [ "(" [ TypeList ] ")" | "{" [ FieldList ] "}" ] ;
 TypeList      = Type { "," Type } [ "," ] ;
-Type          = IDENT [ "[" [ TypeList ] "]" ] { "?" } ;
+Type          = IDENT [ "<" [ TypeList ] ">" ] { "?" } ;
 
 Block         = "{" { Stmt } [ Expr ] "}" ;
 Stmt          = VarDecl | AssignStmt | WhileStmt | ForStmt | ReturnStmt
@@ -48,10 +54,11 @@ Comparison    = Term { ( "<" | "<=" | ">" | ">=" ) Term } ;
 Term          = Factor { ( "+" | "-" ) Factor } ;
 Factor        = Unary { ( "*" | "/" | "%" ) Unary } ;
 Unary         = ( "!" | "-" | "move" ) Unary | Postfix ;
-Postfix       = Primary { "(" [ ArgList ] ")" | "." IDENT [ "(" [ ArgList ] ")" ]
-                          | "[" Expr "]" | "?" } ;
-Primary       = INT | FLOAT | BOOL | String | List | StructInit | EnumInit
-              | PathCall | IDENT | "self" | "(" Expr ")" | BlockExpr ;
+Postfix       = Primary { "(" [ ArgList ] ")"
+              | "." IDENT ( Turbofish "(" [ ArgList ] ")" | [ "(" [ ArgList ] ")" ] )
+              | "[" Expr "]" | "?" } ;
+Primary       = INT | FLOAT | BOOL | String | List | TurbofishCall | StructInit
+              | EnumInit | PathCall | IDENT | "self" | "(" Expr ")" | BlockExpr ;
 ArgList       = Expr { "," Expr } [ "," ] ;
 BlockExpr     = IfExpr | MatchExpr | Block ;
 IfExpr        = "if" ExprNoStruct Block [ "else" ( IfExpr | Block ) ] ;
@@ -62,16 +69,17 @@ ExprNoStruct  = Expr ; (* Struct literals are disabled in control-flow headers. 
 Pattern       = "_" | Literal | "-" ( INT | FLOAT ) | IDENT
               | IDENT "{" [ FieldPatternList ] "}"
               | IDENT "::" IDENT [ "(" [ PatternList ] ")"
-                                     | "{" [ FieldPatternList ] "}" ] ;
+              | "{" [ FieldPatternList ] "}" ] ;
 PatternList   = Pattern { "," Pattern } [ "," ] ;
 FieldPatternList = FieldPattern { "," FieldPattern } [ "," ] ;
 FieldPattern  = IDENT [ ":" Pattern ] ;
 
-StructInit    = IDENT "{" [ FieldInitList ] "}" ;
-EnumInit      = IDENT "::" IDENT [ "(" [ ArgList ] ")" | "{" [ FieldInitList ] "}" ] ;
-PathCall      = IDENT "::" IDENT "(" [ ArgList ] ")" ;
+TurbofishCall = IDENT Turbofish "(" [ ArgList ] ")" ;
+StructInit    = IDENT [ Turbofish ] "{" [ FieldInitList ] "}" ;
+EnumInit      = IDENT [ Turbofish ] "::" IDENT [ "(" [ ArgList ] ")" | "{" [ FieldInitList ] "}" ] ;
+PathCall      = IDENT [ Turbofish ] "::" IDENT "(" [ ArgList ] ")" ;
 FieldInitList = FieldInit { "," FieldInit } [ "," ] ;
 FieldInit     = IDENT ":" Expr ;
 List          = "[" [ ArgList ] "]" ;
 Literal       = INT | FLOAT | BOOL | String ;
-String        = '"' { StrText | "$" IDENT \vert{} "${" Expr "}" } '"' ;
+String        = '"' { StrText | "$" IDENT | "${" Expr "}" } '"' ;

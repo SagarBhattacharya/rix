@@ -62,7 +62,7 @@ fn main() {
 	print(r.area());
 
 	// Dynamic dispatch via interface-typed parameter and heterogeneous List[Shape]
-	final shapes: List[Shape] = [r, Square { side: 6 }, TokenShape::UnitBox];
+	final shapes: List<Shape> = [r, Square { side: 6 }, TokenShape::UnitBox];
 	for item in shapes {
 		describe(item);
 	}

@@ -88,6 +88,7 @@ impl Checker<'_> {
 				qualifier,
 				member,
 				args,
+				..
 			} => {
 				let expected_payload = match (
 					self.sym_name(qualifier),
@@ -142,7 +143,7 @@ impl Checker<'_> {
 					return expected;
 				}
 			}
-			ExprKind::Call { callee, args } if self.is_implicit_err_call(callee) => {
+			ExprKind::Call { callee, args, .. } if self.is_implicit_err_call(callee) => {
 				if let TypeKind::Result { err, .. } = self.registry.types.kind(expected) {
 					if args.len() != 1 {
 						self.errors.push(SemaError::EnumTupleArityMismatch {
@@ -327,16 +328,18 @@ impl Checker<'_> {
 			}
 
 			ExprKind::Binary { lhs, op, rhs } => self.check_binary(*lhs, *op, *rhs),
-			ExprKind::Call { callee, args } => self.check_call(expr_id, *callee, args),
+			ExprKind::Call { callee, args, .. } => self.check_call(expr_id, *callee, args),
 			ExprKind::PathCall {
 				qualifier,
 				member,
 				args,
+				..
 			} => self.check_path_call(expr_id, *qualifier, *member, args),
 			ExprKind::MethodCall {
 				receiver,
 				method,
 				args,
+				..
 			} => self.check_method_call(expr_id, *receiver, *method, args),
 			ExprKind::Block(block) => self.check_block(block),
 
@@ -362,7 +365,7 @@ impl Checker<'_> {
 				}
 			}
 
-			ExprKind::StructInit { name, fields } => self.check_struct_init(expr.span, *name, fields),
+			ExprKind::StructInit { name, fields, .. } => self.check_struct_init(expr.span, *name, fields),
 
 			ExprKind::FieldAccess { object, field } => {
 				let obj_ty = self.check_expr(*object);
@@ -386,6 +389,7 @@ impl Checker<'_> {
 				enum_name,
 				variant,
 				payload,
+				..
 			} => self.check_enum_init(expr.span, *enum_name, *variant, payload),
 
 			ExprKind::Match { scrutinee, arms } => self.check_match(expr_id, *scrutinee, arms),

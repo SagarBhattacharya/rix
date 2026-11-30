@@ -53,7 +53,7 @@ fn parses_delimited_lists_and_nested_type_annotations() {
 	let mut diag = DiagBag::new();
 	let mut interner = Rodeo::new();
 
-	let mut parser = Parser::from_source("Map[Str, List[Int]]", &mut ast, &mut interner, &mut diag);
+	let mut parser = Parser::from_source("Map<Str, List<Int>>", &mut ast, &mut interner, &mut diag);
 	let ty = parser
 		.parse_type_ann()
 		.expect("expected valid type annotation");

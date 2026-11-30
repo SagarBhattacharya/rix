@@ -1,6 +1,6 @@
 import { User, Role, DbErr } from "model";
 
-pub fn seed_users() -> List[User] {
+pub fn seed_users() -> List<User> {
 	[
 		User::new(1, "Sagar", Role::Admin, 120),
 		User::new(2, "Amina", Role::Member, 85),

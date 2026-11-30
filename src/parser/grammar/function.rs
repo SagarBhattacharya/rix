@@ -3,12 +3,13 @@ use crate::parser::engine::Parser;
 use crate::parser::lexer::Token;
 
 impl<'src> Parser<'src, '_> {
-	/// `FnDecl = [ "pub" ] "fn" IDENT "(" [ ParamList ] ")" [ "->" Type ] [ "throws" Type ] Block ;`
+	/// `FnDecl = [ "pub" ] "fn" IDENT [ TypeParams ] "(" [ ParamList ] ")" [ "->" Type ] [ "throws" Type ] Block ;`
 	pub(crate) fn parse_fn_decl(&mut self) -> Result<FnDecl, ()> {
 		let pub_span = self.eat(Token::Pub).then(|| self.prev_span());
 		let fn_start = self.expect(Token::Fn, "expected `fn`")?.span;
 		let start = pub_span.unwrap_or(fn_start);
 		let (name, _) = self.expect_ident("expected function name")?;
+		let type_params = self.parse_type_params()?;
 		let (params, _) = self.parse_param_list("expected `(` after function name")?;
 		let (ret_type, throws_type) = self.parse_ret_and_throws()?;
 		let body = self.parse_block()?;
@@ -17,6 +18,7 @@ impl<'src> Parser<'src, '_> {
 		Ok(FnDecl {
 			is_pub: pub_span.is_some(),
 			name,
+			type_params,
 			params,
 			ret_type,
 			throws_type,
@@ -25,10 +27,11 @@ impl<'src> Parser<'src, '_> {
 		})
 	}
 
-	/// `FnSig = "fn" IDENT "(" [ ParamList ] ")" [ "->" Type ] [ "throws" Type ] [ ";" ] ;`                                                 
+	/// `FnSig = "fn" IDENT [ TypeParams ] "(" [ ParamList ] ")" [ "->" Type ] [ "throws" Type ] [ ";" ] ;`
 	pub(crate) fn parse_fn_sig(&mut self) -> Result<FnSig, ()> {
 		let start = self.expect(Token::Fn, "expected `fn` in interface")?.span;
 		let (name, _) = self.expect_ident("expected method name")?;
+		let type_params = self.parse_type_params()?;
 		let (params, close_rparen) = self.parse_param_list("expected `(` after method name")?;
 		let (ret_type, throws_type) = self.parse_ret_and_throws()?;
 
@@ -42,6 +45,7 @@ impl<'src> Parser<'src, '_> {
 
 		Ok(FnSig {
 			name,
+			type_params,
 			params,
 			ret_type,
 			throws_type,

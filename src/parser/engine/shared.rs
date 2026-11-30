@@ -1,5 +1,5 @@
 use super::Parser;
-use crate::parser::ast::{Span, Symbol, TypeAnn, TypeAnnKind};
+use crate::parser::ast::{Span, Symbol, TypeAnn, TypeAnnKind, TypeParam};
 use crate::parser::lexer::Token;
 
 pub(crate) enum Literal {
@@ -14,24 +14,34 @@ pub(crate) enum IdentHead<T, F> {
 		name: Symbol,
 		span: Span,
 	},
+	TurbofishCall {
+		name: Symbol,
+		type_args: Vec<TypeAnn>,
+		args: Vec<T>,
+		end: u32,
+	},
 	Struct {
 		name: Symbol,
+		type_args: Vec<TypeAnn>,
 		fields: Vec<F>,
 		end: u32,
 	},
 	EnumUnit {
 		enum_name: Symbol,
+		type_args: Vec<TypeAnn>,
 		variant: Symbol,
 		end: u32,
 	},
 	EnumTuple {
 		enum_name: Symbol,
+		type_args: Vec<TypeAnn>,
 		variant: Symbol,
 		items: Vec<T>,
 		end: u32,
 	},
 	EnumStruct {
 		enum_name: Symbol,
+		type_args: Vec<TypeAnn>,
 		variant: Symbol,
 		fields: Vec<F>,
 		end: u32,
@@ -78,11 +88,74 @@ impl Parser<'_, '_> {
 		Ok((items, close.span.end))
 	}
 
-	/// Parses `IDENT`, `IDENT { ... }`, or `IDENT "::" IDENT [ "(" ... ")" | "{" ... "}" ]`
+	/// `TypeArgs = "<" TypeList ">" ;`
+	pub(crate) fn parse_type_args(&mut self) -> Result<(Vec<TypeAnn>, u32), ()> {
+		self.expect(Token::Lt, "expected `<` to start type arguments")?;
+		self.parse_delimited(
+			Token::Gt,
+			"expected `>` after type arguments",
+			Self::parse_type_ann,
+		)
+	}
+
+	/// `TypeParams = [ "<" TypeParam { "," TypeParam } [ "," ] ">" ] ;`
+	/// `TypeParam  = IDENT [ ":" Type { "+" Type } ] ;`
+	pub(crate) fn parse_type_params(&mut self) -> Result<Vec<TypeParam>, ()> {
+		if !self.eat(Token::Lt) {
+			return Ok(Vec::new());
+		}
+		let (params, _) = self.parse_delimited(
+			Token::Gt,
+			"expected `>` after type parameters",
+			Self::parse_type_param,
+		)?;
+		Ok(params)
+	}
+
+	fn parse_type_param(&mut self) -> Result<TypeParam, ()> {
+		let (name, name_span) = self.expect_ident("expected type parameter name")?;
+		let mut bounds = Vec::new();
+		let mut end = name_span.end;
+
+		if self.eat(Token::Colon) {
+			loop {
+				let bound = self.parse_type_ann()?;
+				end = bound.span.end;
+				bounds.push(bound);
+				if !self.eat(Token::Plus) {
+					break;
+				}
+			}
+		}
+
+		Ok(TypeParam {
+			name,
+			bounds,
+			span: Span::new(name_span.start, end),
+		})
+	}
+
+	/// Parses `::<TypeList>` when `::` is immediately followed by `<`.
+	pub(crate) fn try_parse_turbofish(&mut self) -> Result<Option<(Vec<TypeAnn>, u32)>, ()> {
+		if self.at(Token::ColonColon)
+			&& self
+				.tokens
+				.get(self.pos + 1)
+				.is_some_and(|t| t.kind == Token::Lt)
+		{
+			self.bump();
+			Ok(Some(self.parse_type_args()?))
+		} else {
+			Ok(None)
+		}
+	}
+
+	/// Parses `IDENT`, `IDENT { ... }`, `IDENT::<T>(...)`, or `IDENT [ "::" "<" ... ">" ] "::" IDENT ...`
 	/// for both patterns and expressions.
 	pub(crate) fn parse_ident_head<T, F, PT, PF>(
 		&mut self,
 		allow_struct: bool,
+		allow_turbofish: bool,
 		parse_item: PT,
 		parse_field: PF,
 	) -> Result<IdentHead<T, F>, ()>
@@ -92,8 +165,39 @@ impl Parser<'_, '_> {
 	{
 		let (name, span) = self.expect_ident("expected identifier")?;
 
+		if allow_turbofish && let Some((type_args, _)) = self.try_parse_turbofish()? {
+			if self.eat(Token::ColonColon) {
+				return self.parse_enum_head(name, type_args, parse_item, parse_field);
+			}
+			if allow_struct && self.eat(Token::LBrace) {
+				let (fields, end) = self.parse_delimited(
+					Token::RBrace,
+					"expected `}` after struct fields",
+					parse_field,
+				)?;
+				return Ok(IdentHead::Struct {
+					name,
+					type_args,
+					fields,
+					end,
+				});
+			}
+			self.expect(
+				Token::LParen,
+				"expected `(`, `{`, or `::` after type arguments",
+			)?;
+			let (args, end) =
+				self.parse_delimited(Token::RParen, "expected `)` after arguments", parse_item)?;
+			return Ok(IdentHead::TurbofishCall {
+				name,
+				type_args,
+				args,
+				end,
+			});
+		}
+
 		if self.eat(Token::ColonColon) {
-			return self.parse_enum_head(name, parse_item, parse_field);
+			return self.parse_enum_head(name, Vec::new(), parse_item, parse_field);
 		}
 
 		if allow_struct && self.eat(Token::LBrace) {
@@ -102,7 +206,12 @@ impl Parser<'_, '_> {
 				"expected `}` after struct fields",
 				parse_field,
 			)?;
-			return Ok(IdentHead::Struct { name, fields, end });
+			return Ok(IdentHead::Struct {
+				name,
+				type_args: Vec::new(),
+				fields,
+				end,
+			});
 		}
 
 		Ok(IdentHead::Plain { name, span })
@@ -111,6 +220,7 @@ impl Parser<'_, '_> {
 	fn parse_enum_head<T, F, PT, PF>(
 		&mut self,
 		enum_name: Symbol,
+		type_args: Vec<TypeAnn>,
 		parse_item: PT,
 		parse_field: PF,
 	) -> Result<IdentHead<T, F>, ()>
@@ -125,6 +235,7 @@ impl Parser<'_, '_> {
 				self.parse_delimited(Token::RParen, "expected `)` after arguments", parse_item)?;
 			return Ok(IdentHead::EnumTuple {
 				enum_name,
+				type_args,
 				variant,
 				items,
 				end,
@@ -136,6 +247,7 @@ impl Parser<'_, '_> {
 				self.parse_delimited(Token::RBrace, "expected `}` after fields", parse_field)?;
 			return Ok(IdentHead::EnumStruct {
 				enum_name,
+				type_args,
 				variant,
 				fields,
 				end,
@@ -144,20 +256,17 @@ impl Parser<'_, '_> {
 
 		Ok(IdentHead::EnumUnit {
 			enum_name,
+			type_args,
 			variant,
 			end: var_span.end,
 		})
 	}
 
-	/// `Type = IDENT [ "[" TypeList "]" ] { "?" } ;`
+	/// `Type = IDENT [ "<" TypeList ">" ] { "?" } ;`
 	pub(crate) fn parse_type_ann(&mut self) -> Result<TypeAnn, ()> {
 		let (name, name_span) = self.expect_ident("expected type name")?;
-		let (args, base_end) = if self.eat(Token::LBracket) {
-			self.parse_delimited(
-				Token::RBracket,
-				"expected `]` after type arguments",
-				Self::parse_type_ann,
-			)?
+		let (args, base_end) = if self.at(Token::Lt) {
+			self.parse_type_args()?
 		} else {
 			(Vec::new(), name_span.end)
 		};

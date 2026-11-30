@@ -24,7 +24,7 @@ impl Measurable for Box2D {
 }
 
 struct Bag {
-	items: List[Int],
+	items: List<Int>,
 }
 
 impl Bag {

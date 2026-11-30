@@ -33,7 +33,7 @@ fn parse_program_err(src: &str) -> (AstRepo, Program, Vec<Diagnostic>) {
 fn distinguishes_statements_from_block_tail_expr() {
 	let (ast, prog) = parse_program_ok(
 		r"
-			fn compute(items: List[Int]) -> Int {
+			fn compute(items: List<Int>) -> Int {
 				var total: Int = 0;
 				for item in items {
 					total += item;
@@ -58,7 +58,7 @@ fn distinguishes_statements_from_block_tail_expr() {
 fn validates_assignment_lvalues() {
 	let (ast, ok) = parse_program_ok(
 		r#"
-			fn mutate(req: Request, arr: List[Int]) {
+			fn mutate(req: Request, arr: List<Int>) {
 				req.path = "/api";
 				arr[0] += 1;
 			}
@@ -227,4 +227,31 @@ fn parses_imports_and_pub_visibility() {
 
 	let (_, _, errs) = parse_program_err(r#"import "std/io.rix"; pub impl Account {}"#);
 	assert_eq!(errs.len(), 2);
+}
+
+#[test]
+fn parses_generics_and_turbofish_calls() {
+	let (ast, prog) = parse_program_ok(
+		r#"
+			struct Box<T> { value: T }
+			enum Pair<A, B> { Both(A, B), Empty }
+			interface Mapper<T> { fn map<U>(self, x: T) -> U; }
+			impl<T> Box<T> {
+				fn get(self) -> T { self.value }
+			}
+			fn id<T>(x: T) -> T { x }
+			fn main() {
+				final a = id::<Int>(42);
+				final b = Box::<Int> { value: 1 };
+				final c = Pair::<Int, Str>::Both(1, "ok");
+				final d = b.get::<Int>();
+			}
+		"#,
+	);
+	assert_eq!(prog.items.len(), 6);
+	let ItemKind::Struct(s) = &ast[prog.items[0]].kind else {
+		panic!("expected generic struct");
+	};
+	assert_eq!(s.type_params.len(), 1);
+	assert_eq!(ast.resolve(s.type_params[0].name), "T");
 }

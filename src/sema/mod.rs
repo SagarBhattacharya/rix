@@ -22,7 +22,7 @@ mod tests {
 	use rustc_hash::FxHashMap;
 
 	use super::*;
-	use crate::diagnostics::{render_diagnostics, SourceBuffer};
+	use crate::diagnostics::{SourceBuffer, render_diagnostics};
 	use loader::fs::FileProvider;
 	use loader::{LoaderConfig, load_graph};
 
@@ -211,7 +211,7 @@ mod tests {
 			&mut sources,
 			&mut diag,
 		)
-			.expect("graph loads");
+		.expect("graph loads");
 
 		let _ = analyze_graph(&graph, &sources, &mut diag);
 		assert_eq!(diag.error_count(), 2);

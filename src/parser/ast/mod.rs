@@ -21,6 +21,13 @@ pub enum TypeAnnKind {
 	Optional(Box<TypeAnn>),
 }
 
+#[derive(Debug, Clone)]
+pub struct TypeParam {
+	pub name: Symbol,
+	pub bounds: Vec<TypeAnn>,
+	pub span: Span,
+}
+
 // --- Top-Level Items ---
 
 #[derive(Debug, Clone)]
@@ -74,6 +81,7 @@ pub struct ImportItem {
 pub struct FnDecl {
 	pub is_pub: bool,
 	pub name: Symbol,
+	pub type_params: Vec<TypeParam>,
 	pub params: Vec<Param>,
 	pub ret_type: Option<TypeAnn>,
 	pub throws_type: Option<TypeAnn>,
@@ -84,6 +92,7 @@ pub struct FnDecl {
 #[derive(Debug, Clone)]
 pub struct FnSig {
 	pub name: Symbol,
+	pub type_params: Vec<TypeParam>,
 	pub params: Vec<Param>,
 	pub ret_type: Option<TypeAnn>,
 	pub throws_type: Option<TypeAnn>,
@@ -105,6 +114,7 @@ pub enum Param {
 #[derive(Debug, Clone)]
 pub struct StructDecl {
 	pub name: Symbol,
+	pub type_params: Vec<TypeParam>,
 	pub fields: Vec<FieldDef>,
 	pub span: Span,
 }
@@ -119,6 +129,7 @@ pub struct FieldDef {
 #[derive(Debug, Clone)]
 pub struct EnumDecl {
 	pub name: Symbol,
+	pub type_params: Vec<TypeParam>,
 	pub variants: Vec<VariantDef>,
 	pub span: Span,
 }
@@ -140,14 +151,17 @@ pub enum VariantKind {
 #[derive(Debug, Clone)]
 pub struct InterfaceDecl {
 	pub name: Symbol,
+	pub type_params: Vec<TypeParam>,
 	pub methods: Vec<FnSig>,
 	pub span: Span,
 }
 
 #[derive(Debug, Clone)]
 pub struct ImplBlock {
+	pub type_params: Vec<TypeParam>,
 	pub interface_name: Option<Symbol>,
 	pub target_type: Symbol,
+	pub target_type_args: Vec<TypeAnn>,
 	pub methods: Vec<FnDecl>,
 	pub span: Span,
 }
@@ -232,11 +246,13 @@ pub enum ExprKind {
 
 	Call {
 		callee: ExprId,
+		type_args: Vec<TypeAnn>,
 		args: Vec<ExprId>,
 	},
 	MethodCall {
 		receiver: ExprId,
 		method: Symbol,
+		type_args: Vec<TypeAnn>,
 		args: Vec<ExprId>,
 	},
 	FieldAccess {
@@ -250,15 +266,18 @@ pub enum ExprKind {
 
 	StructInit {
 		name: Symbol,
+		type_args: Vec<TypeAnn>,
 		fields: Vec<FieldInit>,
 	},
 	EnumInit {
 		enum_name: Symbol,
+		type_args: Vec<TypeAnn>,
 		variant: Symbol,
 		payload: EnumInitPayload,
 	},
 	PathCall {
 		qualifier: Symbol,
+		type_args: Vec<TypeAnn>,
 		member: Symbol,
 		args: Vec<ExprId>,
 	},

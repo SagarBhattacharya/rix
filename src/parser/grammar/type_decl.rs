@@ -147,10 +147,11 @@ impl Parser<'_, '_> {
 		Ok((path, span))
 	}
 
-	/// `StructDecl = "struct" IDENT "{" [ FieldList ] "}" ;`
+	/// `StructDecl = "struct" IDENT [ TypeParams ] "{" [ FieldList ] "}" ;`
 	fn parse_struct_decl(&mut self) -> Result<StructDecl, ()> {
 		let start = self.expect(Token::Struct, "expected `struct`")?.span.start;
 		let (name, _) = self.expect_ident("expected struct name")?;
+		let type_params = self.parse_type_params()?;
 		self.expect(Token::LBrace, "expected `{` after struct name")?;
 		let (fields, end) = self.parse_delimited(
 			Token::RBrace,
@@ -160,6 +161,7 @@ impl Parser<'_, '_> {
 
 		Ok(StructDecl {
 			name,
+			type_params,
 			fields,
 			span: Span::new(start, end),
 		})
@@ -178,10 +180,11 @@ impl Parser<'_, '_> {
 		})
 	}
 
-	/// `EnumDecl = "enum" IDENT "{" [ VariantList ] "}" ;`
+	/// `EnumDecl = "enum" IDENT [ TypeParams ] "{" [ VariantList ] "}" ;`
 	fn parse_enum_decl(&mut self) -> Result<EnumDecl, ()> {
 		let start = self.expect(Token::Enum, "expected `enum`")?.span.start;
 		let (name, _) = self.expect_ident("expected enum name")?;
+		let type_params = self.parse_type_params()?;
 		self.expect(Token::LBrace, "expected `{` after enum name")?;
 		let (variants, end) = self.parse_delimited(
 			Token::RBrace,
@@ -191,6 +194,7 @@ impl Parser<'_, '_> {
 
 		Ok(EnumDecl {
 			name,
+			type_params,
 			variants,
 			span: Span::new(start, end),
 		})
@@ -233,10 +237,11 @@ impl Parser<'_, '_> {
 		})
 	}
 
-	/// `InterfaceDecl = "interface" IDENT "{" { FnSig } "}" ;`
+	/// `InterfaceDecl = "interface" IDENT [ TypeParams ] "{" { FnSig } "}" ;`
 	fn parse_interface_decl(&mut self) -> Result<InterfaceDecl, ()> {
 		let start = self.expect(Token::Interface, "expected `interface`")?.span;
 		let (name, _) = self.expect_ident("expected interface name")?;
+		let type_params = self.parse_type_params()?;
 		self.expect(Token::LBrace, "expected `{` after interface name")?;
 
 		let (methods, close) = self.parse_member_list(
@@ -247,21 +252,33 @@ impl Parser<'_, '_> {
 
 		Ok(InterfaceDecl {
 			name,
+			type_params,
 			methods,
 			span: start.merge(close),
 		})
 	}
 
-	/// `ImplBlock = "impl" IDENT [ "for" IDENT ] "{" { FnDecl } "}" ;`
+	/// `ImplBlock = "impl" [ TypeParams ] IDENT [ "for" IDENT ] [ "<" TypeList ">" ] "{" { FnDecl } "}" ;`
 	fn parse_impl_block(&mut self) -> Result<ImplBlock, ()> {
 		let start = self.expect(Token::Impl, "expected `impl`")?.span;
+		let type_params = self.parse_type_params()?;
 		let (first_name, _) = self.expect_ident("expected type or interface name after `impl`")?;
 
-		let (interface_name, target_type) = if self.eat(Token::For) {
+		let (interface_name, target_type, target_type_args) = if self.eat(Token::For) {
 			let (target, _) = self.expect_ident("expected target type after `for`")?;
-			(Some(first_name), target)
+			let target_type_args = if self.at(Token::Lt) {
+				self.parse_type_args()?.0
+			} else {
+				Vec::new()
+			};
+			(Some(first_name), target, target_type_args)
 		} else {
-			(None, first_name)
+			let target_type_args = if self.at(Token::Lt) {
+				self.parse_type_args()?.0
+			} else {
+				Vec::new()
+			};
+			(None, first_name, target_type_args)
 		};
 
 		self.expect(Token::LBrace, "expected `{` after impl header")?;
@@ -273,8 +290,10 @@ impl Parser<'_, '_> {
 		)?;
 
 		Ok(ImplBlock {
+			type_params,
 			interface_name,
 			target_type,
+			target_type_args,
 			methods,
 			span: start.merge(close),
 		})

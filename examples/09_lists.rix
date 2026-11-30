@@ -7,7 +7,7 @@ struct ScoreEntry {
 	points: Int,
 }
 
-fn sum_filtered(nums: List[Int]) -> Int {
+fn sum_filtered(nums: List<Int>) -> Int {
 	var total: Int = 0;
 	for n in nums {
 		if n < 0 {
@@ -23,7 +23,7 @@ fn sum_filtered(nums: List[Int]) -> Int {
 
 fn main() -> Int {
 	// 1. List literal, indexing, and compound index assignment
-	var nums: List[Int] = [10, 20, 30];
+	var nums: List<Int> = [10, 20, 30];
 	nums[0] += 5; // [15, 20, 30]
 	nums[2] = 40; // [15, 20, 40]
 
@@ -39,7 +39,7 @@ fn main() -> Int {
 	print("filtered_sum: $filtered_sum");
 
 	// 4. Empty list literal with type annotation + struct elements
-	var entries: List[ScoreEntry] = [];
+	var entries: List<ScoreEntry> = [];
 	entries.push(ScoreEntry { id: 1, points: 12 });
 	entries.push(ScoreEntry { id: 2, points: 18 });
 
@@ -49,7 +49,7 @@ fn main() -> Int {
 	}
 
 	// 5. Nested lists
-	final matrix: List[List[Int]] = [
+	final matrix: List<List<Int>> = [
 		[1, 2],
 		[3, 4],
 	];

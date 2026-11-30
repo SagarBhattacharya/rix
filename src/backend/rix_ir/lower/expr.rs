@@ -159,6 +159,7 @@ impl RixProcedureBuilder<'_> {
 				qualifier,
 				member,
 				args,
+				..
 			} => {
 				match *self
 					.resolved
@@ -383,6 +384,7 @@ impl RixProcedureBuilder<'_> {
 				enum_name,
 				variant,
 				payload,
+				..
 			} => self.lower_enum_init(expr_id, *enum_name, *variant, payload),
 
 			ExprKind::Match { scrutinee, arms } => self.lower_match(expr_id, *scrutinee, arms),

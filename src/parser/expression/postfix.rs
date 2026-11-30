@@ -5,7 +5,7 @@ use crate::parser::expression::pratt::ExprCtx;
 use crate::parser::lexer::Token;
 
 impl Parser<'_, '_> {
-	/// `PostfixOp = "(" [ ArgList ] ")" | "." IDENT [ "(" [ ArgList ] ")" ] | "[" Expr "]" ;`
+	/// `PostfixOp = "(" [ ArgList ] ")" | "." IDENT [ "::" "<" TypeList ">" ] [ "(" [ ArgList ] ")" ] | "[" Expr "]" ;`
 	pub(crate) fn parse_postfix(&mut self, lhs: ExprId) -> Result<ExprId, ()> {
 		match self.curr() {
 			Token::LParen => self.parse_call_postfix(lhs),
@@ -23,13 +23,38 @@ impl Parser<'_, '_> {
 			"expected `)` after arguments",
 			Self::parse_expr,
 		)?;
-		Ok(self.alloc_expr(ExprKind::Call { callee: lhs, args }, Span::new(start, end)))
+		Ok(self.alloc_expr(
+			ExprKind::Call {
+				callee: lhs,
+				type_args: Vec::new(),
+				args,
+			},
+			Span::new(start, end),
+		))
 	}
 
 	fn parse_dot_postfix(&mut self, lhs: ExprId) -> Result<ExprId, ()> {
 		let start = self.ast[lhs].span.start;
 		self.bump();
 		let (member, member_span) = self.expect_ident("expected field or method name after `.`")?;
+
+		if let Some((type_args, _)) = self.try_parse_turbofish()? {
+			self.expect(Token::LParen, "expected `(` after method type arguments")?;
+			let (args, end) = self.parse_delimited(
+				Token::RParen,
+				"expected `)` after method arguments",
+				Self::parse_expr,
+			)?;
+			return Ok(self.alloc_expr(
+				ExprKind::MethodCall {
+					receiver: lhs,
+					method: member,
+					type_args,
+					args,
+				},
+				Span::new(start, end),
+			));
+		}
 
 		if !self.eat(Token::LParen) {
 			return Ok(self.alloc_expr(
@@ -50,6 +75,7 @@ impl Parser<'_, '_> {
 			ExprKind::MethodCall {
 				receiver: lhs,
 				method: member,
+				type_args: Vec::new(),
 				args,
 			},
 			Span::new(start, end),
@@ -83,7 +109,6 @@ impl Parser<'_, '_> {
 		match self.curr() {
 			Token::LParen => {
 				let open = self.bump();
-				// Parentheses create a clear delimiter, so struct literals are allowed inside.
 				let inner = self.parse_expr()?;
 				let close = self.expect(Token::RParen, "expected `)`")?;
 				let kind = self.ast[inner].kind.clone();
@@ -119,19 +144,53 @@ impl Parser<'_, '_> {
 	}
 
 	fn parse_ident_expr(&mut self, ctx: ExprCtx) -> Result<ExprId, ()> {
-		let start = self.span().start;
-		match self.parse_ident_head(ctx.allow_struct, Self::parse_expr, Self::parse_field_init)? {
+		let ident_span = self.span();
+		let start = ident_span.start;
+		match self.parse_ident_head(
+			ctx.allow_struct,
+			true,
+			Self::parse_expr,
+			Self::parse_field_init,
+		)? {
 			IdentHead::Plain { name, span } => Ok(self.alloc_expr(ExprKind::Ident(name), span)),
-			IdentHead::Struct { name, fields, end } => {
-				Ok(self.alloc_expr(ExprKind::StructInit { name, fields }, Span::new(start, end)))
+			IdentHead::TurbofishCall {
+				name,
+				type_args,
+				args,
+				end,
+			} => {
+				let callee = self.alloc_expr(ExprKind::Ident(name), ident_span);
+				Ok(self.alloc_expr(
+					ExprKind::Call {
+						callee,
+						type_args,
+						args,
+					},
+					Span::new(start, end),
+				))
 			}
+			IdentHead::Struct {
+				name,
+				type_args,
+				fields,
+				end,
+			} => Ok(self.alloc_expr(
+				ExprKind::StructInit {
+					name,
+					type_args,
+					fields,
+				},
+				Span::new(start, end),
+			)),
 			IdentHead::EnumUnit {
 				enum_name,
+				type_args,
 				variant,
 				end,
 			} => Ok(self.alloc_expr(
 				ExprKind::EnumInit {
 					enum_name,
+					type_args,
 					variant,
 					payload: EnumInitPayload::Unit,
 				},
@@ -139,12 +198,14 @@ impl Parser<'_, '_> {
 			)),
 			IdentHead::EnumTuple {
 				enum_name,
+				type_args,
 				variant,
 				items,
 				end,
 			} => Ok(self.alloc_expr(
 				ExprKind::PathCall {
 					qualifier: enum_name,
+					type_args,
 					member: variant,
 					args: items,
 				},
@@ -152,12 +213,14 @@ impl Parser<'_, '_> {
 			)),
 			IdentHead::EnumStruct {
 				enum_name,
+				type_args,
 				variant,
 				fields,
 				end,
 			} => Ok(self.alloc_expr(
 				ExprKind::EnumInit {
 					enum_name,
+					type_args,
 					variant,
 					payload: EnumInitPayload::Struct(fields),
 				},
