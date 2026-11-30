@@ -1,8 +1,8 @@
 use crate::diagnostics::ParseError;
-use crate::parser::ast::{EnumPatternPayload, FieldPattern, PatternId, PatternKind, Span};
 use crate::parser::engine::Parser;
 use crate::parser::engine::shared::{IdentHead, Literal};
-use crate::parser::lexer::Token;
+use crate::parser::frontend::ast::{EnumPatternPayload, FieldPattern, PatternId, PatternKind, Span};
+use crate::parser::frontend::lexer::Token;
 
 impl Parser<'_, '_> {
 	/// `Pattern = "_" | Literal | "-" ( INT | FLOAT ) | EnumPattern | StructPattern | IDENT ;`

@@ -1,5 +1,5 @@
 use crate::diagnostics::source::FileId;
-use crate::parser::ast::Span;
+use crate::parser::frontend::ast::Span;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {

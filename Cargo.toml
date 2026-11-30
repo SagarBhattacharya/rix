@@ -14,7 +14,6 @@ lasso = "0.7.3"
 typed-index-collections = "3.5.0"
 rix-abi = { path = "rix-abi" }
 rustc-hash = "2.1.3"
-enumset = "1.1.15"
 
 [workspace]
 resolver = "3"

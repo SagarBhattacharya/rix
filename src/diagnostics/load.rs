@@ -1,7 +1,7 @@
 use thiserror::Error;
 
 use crate::diagnostics::Diagnostic;
-use crate::parser::ast::Span;
+use crate::parser::frontend::ast::Span;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum LoadError {

@@ -1,6 +1,6 @@
 use super::Parser;
-use crate::parser::ast::{Span, Symbol, TypeAnn, TypeAnnKind, TypeParam};
-use crate::parser::lexer::Token;
+use crate::parser::frontend::ast::{Span, Symbol, TypeAnn, TypeAnnKind, TypeParam};
+use crate::parser::frontend::lexer::Token;
 
 pub(crate) enum Literal {
 	Int(i64),
@@ -137,12 +137,7 @@ impl Parser<'_, '_> {
 
 	/// Parses `::<TypeList>` when `::` is immediately followed by `<`.
 	pub(crate) fn try_parse_turbofish(&mut self) -> Result<Option<(Vec<TypeAnn>, u32)>, ()> {
-		if self.at(Token::ColonColon)
-			&& self
-				.tokens
-				.get(self.pos + 1)
-				.is_some_and(|t| t.kind == Token::Lt)
-		{
+		if self.at(Token::ColonColon) && self.peek(1) == Token::Lt {
 			self.bump();
 			Ok(Some(self.parse_type_args()?))
 		} else {

@@ -1,35 +1,29 @@
 pub mod recovery;
 pub mod shared;
+pub(crate) mod cursor;
 
 #[cfg(test)]
 mod tests;
 
 use crate::diagnostics::{DiagBag, ParseError};
-use crate::parser::ast::{
+use crate::parser::engine::recovery::{RecoveryMode, should_consume};
+use crate::parser::frontend::ast::{
 	AstRepo, ExprId, ExprKind, ItemId, ItemKind, PatternId, PatternKind, Span, StmtId, StmtKind,
 	Symbol,
 };
-use crate::parser::lexer::Token;
+use crate::parser::frontend::lexer::Token;
+use cursor::{Cursor, SpannedToken};
 use lasso::Rodeo;
 use logos::Logos;
-use recovery::TokenSet;
 use std::cell::Cell;
-
-#[derive(Debug, Clone, Copy)]
-pub struct SpannedToken {
-	pub kind: Token,
-	pub span: Span,
-}
 
 #[derive(Debug)]
 pub struct Parser<'src, 'a> {
-	pub(crate) src: &'src str,
 	pub(crate) ast: &'a mut AstRepo,
 	pub(crate) interner: &'a mut Rodeo,
 	pub(crate) diag: &'a mut DiagBag,
-	pub(crate) base_offset: u32,
-	pub(crate) tokens: Vec<SpannedToken>,
-	pub(crate) pos: usize,
+
+	cursor: Cursor<'src>,
 	steps: Cell<usize>,
 }
 
@@ -73,13 +67,8 @@ impl<'src, 'a> Parser<'src, 'a> {
 		});
 
 		Self {
-			src,
-			ast,
-			interner,
-			diag,
-			base_offset,
-			tokens,
-			pos: 0,
+			ast, interner, diag,
+			cursor: Cursor::new(src, base_offset, tokens),
 			steps: Cell::new(0),
 		}
 	}
@@ -112,14 +101,21 @@ impl<'src, 'a> Parser<'src, 'a> {
 	#[inline]
 	pub(crate) fn curr(&self) -> Token {
 		let steps = self.steps.get() + 1;
+
 		assert!(
-			steps <= self.tokens.len() * 16,
+			steps <= self.cursor.token_count() * 16,
 			"parser exceeded step budget at token index {} ({:?})",
-			self.pos,
-			self.tokens[self.pos].kind
+			self.cursor.position(),
+			self.cursor.current()
 		);
+
 		self.steps.set(steps);
-		self.tokens[self.pos].kind
+		self.cursor.current()
+	}
+
+	#[inline]
+	pub(crate) fn peek(&self, offset: usize) -> Token {
+		self.cursor.peek(offset)
 	}
 
 	#[inline]
@@ -128,43 +124,33 @@ impl<'src, 'a> Parser<'src, 'a> {
 	}
 
 	#[inline]
+	pub(crate) fn position(&self) -> usize {
+		self.cursor.position()
+	}
+
+	#[inline]
 	pub(crate) fn span(&self) -> Span {
-		self.tokens[self.pos].span
+		self.cursor.span()
 	}
 
 	#[inline]
 	pub(crate) fn prev_span(&self) -> Span {
-		if self.pos > 0 {
-			self.tokens[self.pos - 1].span
-		} else {
-			Span::new(self.base_offset, self.base_offset)
-		}
+		self.cursor.prev_span()
 	}
 
 	#[inline]
 	pub(crate) fn slice(&self, span: Span) -> &'src str {
-		let start = (span.start - self.base_offset) as usize;
-		let end = (span.end - self.base_offset) as usize;
-		&self.src[start..end]
+		self.cursor.slice(span)
 	}
 
 	#[inline]
 	pub(crate) fn bump(&mut self) -> SpannedToken {
-		let tok = self.tokens[self.pos];
-		if tok.kind != Token::Eof {
-			self.pos += 1;
-		}
-		tok
+		self.cursor.bump()
 	}
 
 	#[inline]
 	pub(crate) fn eat(&mut self, expected: Token) -> bool {
-		if self.at(expected) {
-			self.bump();
-			true
-		} else {
-			false
-		}
+		self.cursor.eat(expected)
 	}
 
 	pub(crate) fn expect(
@@ -194,25 +180,42 @@ impl<'src, 'a> Parser<'src, 'a> {
 		self.diag.emit(ParseError::ExpectedSyntax { message, span });
 	}
 
-	/// Advances until any token in `stop_set` or `Eof` is reached.
-	/// If `consume_semi` is true and `Token::Semi` is hit, consumes it.
-	pub(crate) fn advance_until(&mut self, stop_set: TokenSet, consume_semi: bool) {
+	/// Advances until a synchronization token or EOF is reached.
+	///
+	/// Synchronization tokens are preserved unless the recovery mode
+	/// explicitly requests consuming a semicolon.
+	pub(crate) fn advance_until(
+		&mut self,
+		stop_tokens: &[Token],
+		mode: RecoveryMode,
+	) {
 		while !self.at(Token::Eof) {
-			if consume_semi && self.eat(Token::Semi) {
+			let token = self.curr();
+
+			if stop_tokens.contains(&token) {
+				if should_consume(token, mode) {
+					self.bump();
+				}
 				return;
 			}
-			if stop_set.contains(self.curr().kind()) {
-				return;
-			}
+
 			self.bump();
 		}
 	}
 
-	/// Synchronizes after a parse error and guarantees at least one token is consumed
-	/// when stuck at `start_pos`.
-	pub(crate) fn recover_from(&mut self, start_pos: usize, stop_set: TokenSet, consume_semi: bool) {
-		self.advance_until(stop_set, consume_semi);
-		if self.pos == start_pos && !self.at(Token::Eof) {
+	/// Synchronizes after a parse error.
+	///
+	/// If parsing failed without consuming input, one token is consumed
+	/// to guarantee progress in the enclosing parsing loop.
+	pub(crate) fn recover_from(
+		&mut self,
+		start_pos: usize,
+		stop_tokens: &[Token],
+		mode: RecoveryMode,
+	) {
+		self.advance_until(stop_tokens, mode);
+
+		if self.cursor.position() == start_pos && !self.at(Token::Eof) {
 			self.bump();
 		}
 	}

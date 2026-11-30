@@ -1,10 +1,13 @@
-use crate::parser::ast::{Block, ExprId, ExprKind, MatchArm};
 use crate::parser::engine::Parser;
-use crate::parser::engine::recovery::TokenSet;
-use crate::parser::lexer::{Token, TokenKind};
-use enumset::enum_set;
+use crate::parser::engine::recovery::RecoveryMode;
+use crate::parser::frontend::ast::{Block, ExprId, ExprKind, MatchArm};
+use crate::parser::frontend::lexer::Token;
 
-const MATCH_ARM_RECOVERY: TokenSet = enum_set!(TokenKind::Comma | TokenKind::RBrace);
+/// Tokens at which match-arm parsing can resume.
+pub(crate) const MATCH_ARM_RECOVERY: &[Token] = &[
+	Token::Comma,
+	Token::RBrace,
+];
 
 impl Parser<'_, '_> {
 	/// `Block = "{" { Stmt } [ Expr ] "}" ;`
@@ -77,7 +80,7 @@ impl Parser<'_, '_> {
 					}
 				}
 				Err(()) => {
-					self.advance_until(MATCH_ARM_RECOVERY, false);
+					self.advance_until(MATCH_ARM_RECOVERY, RecoveryMode::Preserve);
 					self.eat(Token::Comma);
 				}
 			}

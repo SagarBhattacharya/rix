@@ -1,34 +1,55 @@
-use crate::parser::lexer::TokenKind;
-use enumset::{EnumSet, enum_set};
+use crate::parser::frontend::lexer::Token;
 
-pub(crate) type TokenSet = EnumSet<TokenKind>;
+/// Tokens at which statement parsing can resume.
+pub(crate) const STMT_RECOVERY: &[Token] = &[
+	Token::Semi,
+	Token::RBrace,
+	Token::Var,
+	Token::Final,
+	Token::Pub,
+	Token::Import,
+	Token::Fn,
+	Token::Struct,
+	Token::Enum,
+	Token::Interface,
+	Token::Impl,
+	Token::While,
+	Token::For,
+	Token::Return,
+];
 
-pub(crate) const STMT_RECOVERY: TokenSet = enum_set!(
-	TokenKind::Semi
-		| TokenKind::RBrace
-		| TokenKind::Var
-		| TokenKind::Final
-		| TokenKind::Pub
-		| TokenKind::Import
-		| TokenKind::Fn
-		| TokenKind::Struct
-		| TokenKind::Enum
-		| TokenKind::Interface
-		| TokenKind::Impl
-		| TokenKind::While
-		| TokenKind::For
-		| TokenKind::Return
-);
+/// Tokens at which top-level item parsing can resume.
+pub(crate) const ITEM_RECOVERY: &[Token] = &[
+	Token::Pub,
+	Token::Import,
+	Token::Fn,
+	Token::Struct,
+	Token::Enum,
+	Token::Interface,
+	Token::Impl,
+];
 
-pub(crate) const ITEM_RECOVERY: TokenSet = enum_set!(
-	TokenKind::Pub
-		| TokenKind::Import
-		| TokenKind::Fn
-		| TokenKind::Struct
-		| TokenKind::Enum
-		| TokenKind::Interface
-		| TokenKind::Impl
-);
+/// Tokens at which declaration-member parsing can resume.
+pub(crate) const MEMBER_RECOVERY: &[Token] = &[
+	Token::Pub,
+	Token::Fn,
+	Token::RBrace,
+];
 
-pub(crate) const MEMBER_RECOVERY: TokenSet =
-	enum_set!(TokenKind::Pub | TokenKind::Fn | TokenKind::RBrace);
+/// Determines whether recovery consumes a synchronization token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RecoveryMode {
+	/// Leave the synchronization token for the enclosing parser.
+	Preserve,
+
+	/// Consume a semicolon if it is reached.
+	ConsumeSemicolon,
+}
+
+/// Advances until a synchronization token or EOF is reached.
+///
+/// `ConsumeSemicolon` consumes the semicolon when encountered. All other
+/// synchronization tokens remain available to the enclosing parser.
+pub(crate) fn should_consume(token: Token, mode: RecoveryMode) -> bool {
+	mode == RecoveryMode::ConsumeSemicolon && token == Token::Semi
+}

@@ -1,8 +1,8 @@
 use crate::diagnostics::ParseError;
-use crate::parser::ast::{AssignOp, ExprId, ExprKind, Span, StmtId, StmtKind};
 use crate::parser::engine::Parser;
-use crate::parser::engine::recovery::STMT_RECOVERY;
-use crate::parser::lexer::Token;
+use crate::parser::engine::recovery::{RecoveryMode, STMT_RECOVERY};
+use crate::parser::frontend::ast::{AssignOp, ExprId, ExprKind, Span, StmtId, StmtKind};
+use crate::parser::frontend::lexer::Token;
 
 impl Parser<'_, '_> {
 	/// Parses either a statement (pushing it onto `stmts`) or a trailing expression
@@ -18,11 +18,11 @@ impl Parser<'_, '_> {
 	}
 
 	fn parse_stmt_recovered(&mut self) -> StmtId {
-		let start_pos = self.pos;
+		let start_pos = self.position();
 		let start = self.span().start;
 
 		self.parse_stmt().unwrap_or_else(|()| {
-			self.recover_from(start_pos, STMT_RECOVERY, true);
+			self.recover_from(start_pos, STMT_RECOVERY, RecoveryMode::ConsumeSemicolon);
 			let end = self.prev_span().end.max(start);
 			self.alloc_stmt(StmtKind::Error, Span::new(start, end))
 		})
@@ -92,11 +92,11 @@ impl Parser<'_, '_> {
 
 	/// `ExprOrAssignStmt = Expr [ AssignOp Expr ] ";" | BlockExpr [ ";" ] ;`
 	fn parse_expr_or_assign_stmt(&mut self, stmts: &mut Vec<StmtId>) -> Option<ExprId> {
-		let start_pos = self.pos;
+		let start_pos = self.position();
 		let start = self.span().start;
 
 		let Ok(expr) = self.parse_expr() else {
-			self.recover_from(start_pos, STMT_RECOVERY, true);
+			self.recover_from(start_pos, STMT_RECOVERY, RecoveryMode::ConsumeSemicolon);
 			let end = self.prev_span().end.max(start);
 			stmts.push(self.alloc_stmt(StmtKind::Error, Span::new(start, end)));
 			return None;
@@ -119,14 +119,14 @@ impl Parser<'_, '_> {
 		}
 
 		let Ok(value) = self.parse_expr() else {
-			self.advance_until(STMT_RECOVERY, true);
+			self.advance_until(STMT_RECOVERY, RecoveryMode::ConsumeSemicolon);
 			return self.alloc_stmt(StmtKind::Error, target_span);
 		};
 
 		let end_span = match self.expect(Token::Semi, "expected `;` after assignment") {
 			Ok(semi) => semi.span,
 			Err(()) => {
-				self.advance_until(STMT_RECOVERY, true);
+				self.advance_until(STMT_RECOVERY, RecoveryMode::ConsumeSemicolon);
 				self.ast[value].span
 			}
 		};
@@ -153,7 +153,7 @@ impl Parser<'_, '_> {
 			None
 		} else {
 			self.error_here("expected `;` after expression");
-			self.advance_until(STMT_RECOVERY, true);
+			self.advance_until(STMT_RECOVERY, RecoveryMode::ConsumeSemicolon);
 			stmts.push(self.alloc_stmt(StmtKind::Error, expr_span));
 			None
 		}

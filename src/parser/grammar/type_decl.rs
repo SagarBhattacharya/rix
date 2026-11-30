@@ -1,12 +1,12 @@
 use crate::diagnostics::ParseError;
-use crate::parser::ast::{
+use crate::parser::engine::Parser;
+use crate::parser::engine::recovery::{ITEM_RECOVERY, MEMBER_RECOVERY, RecoveryMode};
+use crate::parser::engine::shared::Literal;
+use crate::parser::frontend::ast::{
 	EnumDecl, FieldDef, ImplBlock, ImportDecl, ImportItem, ImportKind, InterfaceDecl, ItemId,
 	ItemKind, Program, Span, StructDecl, VariantDef, VariantKind,
 };
-use crate::parser::engine::Parser;
-use crate::parser::engine::recovery::{ITEM_RECOVERY, MEMBER_RECOVERY};
-use crate::parser::engine::shared::Literal;
-use crate::parser::lexer::Token;
+use crate::parser::frontend::lexer::Token;
 
 impl Parser<'_, '_> {
 	/// `Program = { Item } EOF ;`
@@ -20,12 +20,12 @@ impl Parser<'_, '_> {
 
 	/// `Item = ImportDecl | [ "pub" ] ( FnDecl | StructDecl | EnumDecl | InterfaceDecl ) | ImplBlock ;`
 	fn parse_item(&mut self) -> ItemId {
-		let start_pos = self.pos;
+		let start_pos = self.position();
 		let start = self.span().start;
 
 		if self.at(Token::Import) {
 			return self.parse_import_decl().unwrap_or_else(|()| {
-				self.recover_from(start_pos, ITEM_RECOVERY, true);
+				self.recover_from(start_pos, ITEM_RECOVERY, RecoveryMode::ConsumeSemicolon);
 				let end = self.prev_span().end.max(start);
 				self.alloc_item(false, ItemKind::Error, Span::new(start, end))
 			});
@@ -67,7 +67,7 @@ impl Parser<'_, '_> {
 		};
 
 		res.unwrap_or_else(|()| {
-			self.recover_from(start_pos, ITEM_RECOVERY, false);
+			self.recover_from(start_pos, ITEM_RECOVERY, RecoveryMode::Preserve);
 			let end = self.prev_span().end.max(start);
 			self.alloc_item(false, ItemKind::Error, Span::new(start, end))
 		})
@@ -310,10 +310,18 @@ impl Parser<'_, '_> {
 	{
 		let mut members = Vec::new();
 		while !self.at(Token::RBrace) && !self.at(Token::Eof) {
-			let member_pos = self.pos;
+			let member_pos = self.position();
 			match parse_member(self) {
 				Ok(m) => members.push(m),
-				Err(()) => self.recover_from(member_pos, MEMBER_RECOVERY, consume_semi),
+				Err(()) => self.recover_from(
+					member_pos,
+					MEMBER_RECOVERY,
+					if consume_semi {
+						RecoveryMode::ConsumeSemicolon
+					} else {
+						RecoveryMode::Preserve
+					}
+				),
 			}
 		}
 		let close = self.expect(Token::RBrace, close_msg)?;

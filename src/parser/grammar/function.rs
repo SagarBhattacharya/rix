@@ -1,6 +1,6 @@
-use crate::parser::ast::{FnDecl, FnSig, Param, Span, TypeAnn};
 use crate::parser::engine::Parser;
-use crate::parser::lexer::Token;
+use crate::parser::frontend::ast::{FnDecl, FnSig, Param, Span, TypeAnn};
+use crate::parser::frontend::lexer::Token;
 
 impl<'src> Parser<'src, '_> {
 	/// `FnDecl = [ "pub" ] "fn" IDENT [ TypeParams ] "(" [ ParamList ] ")" [ "->" Type ] [ "throws" Type ] Block ;`

@@ -1,8 +1,8 @@
 use crate::diagnostics::ParseError;
-use crate::parser::ast::{BinaryOp, ExprId, ExprKind, Span};
 use crate::parser::engine::Parser;
 use crate::parser::engine::shared::unescape_literal;
-use crate::parser::lexer::scan_interpolation_brace;
+use crate::parser::frontend::ast::{BinaryOp, ExprId, ExprKind, Span};
+use crate::parser::frontend::lexer::scan_interpolation_brace;
 
 impl Parser<'_, '_> {
 	/// Parses `"..."` and desugars `$ident` / `${expr}` segments into `+` concatenations
@@ -96,7 +96,7 @@ impl Parser<'_, '_> {
 		);
 
 		let expr = sub_parser.parse_expr()?;
-		if !sub_parser.at(crate::parser::lexer::Token::Eof) {
+		if !sub_parser.at(crate::parser::frontend::lexer::Token::Eof) {
 			sub_parser
 				.diag
 				.emit(ParseError::TrailingInterpolationTokens {

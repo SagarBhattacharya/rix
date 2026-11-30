@@ -1,6 +1,4 @@
-mod repo;
-
-pub use repo::*;
+pub use crate::parser::frontend::repo::*;
 
 #[derive(Debug, Clone)]
 pub struct Program {

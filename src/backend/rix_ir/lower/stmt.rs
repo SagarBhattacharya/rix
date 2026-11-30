@@ -1,6 +1,6 @@
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::{RixInstr, ValueId};
-use crate::parser::ast::{Block, StmtId, StmtKind};
+use crate::parser::frontend::ast::{Block, StmtId, StmtKind};
 use rix_abi::Tagged;
 
 impl RixProcedureBuilder<'_> {

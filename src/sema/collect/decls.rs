@@ -4,7 +4,7 @@ use rustc_hash::FxHashMap;
 use crate::FxIndexMap;
 use crate::backend::rix_ir::StructLayout;
 use crate::diagnostics::SemaError;
-use crate::parser::ast::{
+use crate::parser::frontend::ast::{
 	EnumDecl, FieldDef, FnDecl, InterfaceDecl, ItemId, ItemKind, Param, Span, StructDecl, Symbol,
 	VariantKind,
 };

@@ -1,21 +1,10 @@
 use crate::diagnostics::DiagBag;
-use crate::parser::ast::{AstRepo, Span, TypeAnnKind};
 use crate::parser::engine::Parser;
-use crate::parser::engine::recovery::ITEM_RECOVERY;
-use crate::parser::lexer::{Token, TokenKind};
-use enumset::enum_set;
+use crate::parser::engine::recovery::{ITEM_RECOVERY, RecoveryMode, STMT_RECOVERY};
+use crate::parser::frontend::ast::{AstRepo, Span, TypeAnnKind};
+use crate::parser::frontend::lexer::Token;
 use lasso::Rodeo;
 use std::sync::Arc;
-
-#[test]
-fn token_set_matches_exact_members() {
-	let set = enum_set!(TokenKind::Fn | TokenKind::Semi | TokenKind::Eof);
-	assert!(set.contains(TokenKind::Fn));
-	assert!(set.contains(TokenKind::Semi));
-	assert!(set.contains(TokenKind::Eof));
-	assert!(!set.contains(TokenKind::Var));
-	assert!(!set.contains(TokenKind::Ident));
-}
 
 #[test]
 fn with_offset_shifts_token_and_error_spans() {
@@ -38,12 +27,12 @@ fn recover_from_advances_past_stuck_token_and_stops_at_boundary() {
 
 	let mut parser = Parser::from_source("123 junk fn ok() {}", &mut ast, &mut interner, &mut diag);
 
-	parser.recover_from(0, ITEM_RECOVERY, false);
+	parser.recover_from(0, ITEM_RECOVERY, RecoveryMode::ConsumeSemicolon);
 	assert_eq!(parser.curr(), Token::Fn);
 
 	// When already sitting on a recovery token at `start_pos`, guarantees +1 forward step.
-	let stuck_pos = parser.pos;
-	parser.recover_from(stuck_pos, ITEM_RECOVERY, false);
+	let stuck_pos = parser.position();
+	parser.recover_from(stuck_pos, ITEM_RECOVERY, RecoveryMode::Preserve);
 	assert_eq!(parser.curr(), Token::Ident);
 }
 
@@ -76,4 +65,69 @@ fn parses_delimited_lists_and_nested_type_annotations() {
 		panic!("expected Int type");
 	};
 	assert_eq!(ast.resolve(*int_name), "Int");
+}
+
+#[test]
+fn recovery_preserves_synchronization_tokens() {
+	let mut ast = AstRepo::new();
+	let mut diag = DiagBag::new();
+	let mut interner = Rodeo::new();
+
+	let mut parser = Parser::from_source(
+		"123 fn main() {}",
+		&mut ast,
+		&mut interner,
+		&mut diag,
+	);
+
+	parser.advance_until(ITEM_RECOVERY, RecoveryMode::Preserve);
+
+	assert_eq!(parser.curr(), Token::Fn);
+}
+
+#[test]
+fn recovery_can_consume_semicolon() {
+	let mut ast = AstRepo::new();
+	let mut diag = DiagBag::new();
+	let mut interner = Rodeo::new();
+
+	let mut parser = Parser::from_source(
+		"123 ; fn main() {}",
+		&mut ast,
+		&mut interner,
+		&mut diag,
+	);
+
+	parser.advance_until(STMT_RECOVERY, RecoveryMode::ConsumeSemicolon);
+
+	assert_eq!(parser.curr(), Token::Fn);
+}
+
+#[test]
+fn cursor_lookahead_does_not_consume_tokens_and_eof_is_stable() {
+	let mut ast = AstRepo::new();
+	let mut diag = DiagBag::new();
+	let mut interner = Rodeo::new();
+
+	let mut parser =
+		Parser::from_source("fn main() {}", &mut ast, &mut interner, &mut diag);
+
+	assert_eq!(parser.peek(0), Token::Fn);
+	assert_eq!(parser.peek(1), Token::Ident);
+	assert_eq!(parser.position(), 0);
+	assert_eq!(parser.curr(), Token::Fn);
+
+	parser.bump();
+
+	assert_eq!(parser.curr(), Token::Ident);
+	assert_eq!(parser.position(), 1);
+	assert_eq!(parser.peek(usize::MAX), Token::Eof);
+
+	for _ in 0..20 {
+		parser.bump();
+	}
+
+	assert_eq!(parser.curr(), Token::Eof);
+	parser.bump();
+	assert_eq!(parser.curr(), Token::Eof);
 }

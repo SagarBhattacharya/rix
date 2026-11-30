@@ -1,15 +1,14 @@
-pub mod ast;
 pub(crate) mod engine;
 pub(crate) mod expression;
 pub(crate) mod grammar;
-pub(crate) mod lexer;
+pub mod frontend;
 
 use lasso::Rodeo;
 use std::sync::Arc;
 
 use crate::diagnostics::{DiagBag, FileId, SourceBuffer};
-use ast::{AstRepo, Program, Span};
 use engine::Parser;
+use frontend::ast::{AstRepo, Program, Span};
 
 /// Output of single-file parsing: file ID, file-local AST arena, and top-level item list.
 #[derive(Debug, Clone)]

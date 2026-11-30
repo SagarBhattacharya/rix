@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use crate::diagnostics::{DiagBag, Diagnostic};
-use crate::parser::ast::{
+use crate::parser::engine::Parser;
+use crate::parser::frontend::ast::{
 	AssignOp, AstRepo, EnumPatternPayload, ItemKind, PatternKind, Program, StmtKind, TypeAnnKind,
 };
-use crate::parser::engine::Parser;
 use lasso::Rodeo;
 
 fn parse_program_ok(src: &str) -> (AstRepo, Program) {

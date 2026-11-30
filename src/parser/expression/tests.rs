@@ -1,6 +1,6 @@
 use crate::diagnostics::DiagBag;
-use crate::parser::ast::{AstRepo, BinaryOp, ExprId, ExprKind};
 use crate::parser::engine::Parser;
+use crate::parser::frontend::ast::{AstRepo, BinaryOp, ExprId, ExprKind};
 use lasso::Rodeo;
 
 fn parse_expr_ok(src: &str) -> (AstRepo, ExprId) {

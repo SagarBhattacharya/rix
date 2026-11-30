@@ -1,7 +1,7 @@
 use rustc_hash::FxHashSet;
 
 use crate::diagnostics::SemaError;
-use crate::parser::ast::{BinaryOp, Block, ExprId, ExprKind, FieldInit, Span, Symbol, UnaryOp};
+use crate::parser::frontend::ast::{BinaryOp, Block, ExprId, ExprKind, FieldInit, Span, Symbol, UnaryOp};
 use crate::sema::check::types::{Callee, ImplicitEnumCtor, TryKind, VarAccess};
 use crate::sema::check::{Checker, LocalBinding};
 use crate::sema::defs::{DefId, EnumId, StructId};

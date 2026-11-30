@@ -1,5 +1,5 @@
 use crate::diagnostics::bag::Diagnostic;
-use crate::parser::ast::Span;
+use crate::parser::frontend::ast::Span;
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

@@ -1,7 +1,7 @@
 use rix_abi::{BuiltinFn, IntrinsicMethod};
 
 use crate::diagnostics::SemaError;
-use crate::parser::ast::{EnumInitPayload, ExprId, ExprKind, Span, Symbol};
+use crate::parser::frontend::ast::{EnumInitPayload, ExprId, ExprKind, Span, Symbol};
 use crate::sema::check::Checker;
 use crate::sema::check::types::Callee;
 use crate::sema::defs::{DefId, EnumId, ImplInfo, InterfaceId, StructId};
@@ -541,6 +541,6 @@ impl Checker<'_> {
 }
 
 #[inline]
-fn call_id_span(ast: &crate::parser::ast::AstRepo, call_id: ExprId) -> Span {
+fn call_id_span(ast: &crate::parser::frontend::ast::AstRepo, call_id: ExprId) -> Span {
 	ast[call_id].span
 }

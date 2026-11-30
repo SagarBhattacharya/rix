@@ -3,7 +3,7 @@ use std::ops::Index;
 use std::sync::Arc;
 use typed_index_collections::TiVec;
 
-use crate::parser::ast::{Expr, ExprKind, Item, ItemKind, Pattern, PatternKind, Stmt, StmtKind};
+use crate::parser::frontend::ast::{Expr, ExprKind, Item, ItemKind, Pattern, PatternKind, Stmt, StmtKind};
 
 /// 4-byte `Copy` handle for an interned identifier, type name, or field/method name.
 pub type Symbol = Spur;

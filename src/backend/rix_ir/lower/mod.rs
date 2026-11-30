@@ -4,7 +4,7 @@ use rix_abi::HeapKind;
 use crate::FxIndexSet;
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::{ItableLayout, RixModule, RixProcedure, RixTerm};
-use crate::parser::ast::{AstRepo, FnDecl, ItemId, ItemKind, Param, Symbol};
+use crate::parser::frontend::ast::{AstRepo, FnDecl, ItemId, ItemKind, Param, Symbol};
 use crate::sema::check::types::{CheckedGraph, CheckedModule};
 use crate::sema::defs::{DefRegistry, ImplInfo, StructId};
 use crate::sema::loader::{ModuleGraph, ModuleId};

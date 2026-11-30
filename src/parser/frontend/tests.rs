@@ -1,4 +1,4 @@
-use super::Token;
+use crate::parser::frontend::lexer::Token;
 use logos::Logos;
 use std::ops::Range;
 

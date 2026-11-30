@@ -5,7 +5,7 @@ use rustc_hash::FxHashMap;
 use typed_index_collections::{TiVec, ti_vec};
 
 use crate::diagnostics::{DiagBag, SemaError, SourceMap};
-use crate::parser::ast::{ImportKind, ItemId, ItemKind, Param, Span, Symbol, TypeAnn};
+use crate::parser::frontend::ast::{ImportKind, ItemId, ItemKind, Param, Span, Symbol, TypeAnn};
 use crate::sema::defs::{DefId, DefRegistry, InterfaceId, ModuleScope};
 use crate::sema::loader::{ModuleGraph, ModuleId};
 use crate::sema::types::{TypeId, resolve_type_ann};

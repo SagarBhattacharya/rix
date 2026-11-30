@@ -3,7 +3,7 @@ use rustc_hash::FxHashMap;
 
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::{BlockId, IrBinOp, RixInstr, RixPhi, RixTerm, ValueId};
-use crate::parser::ast::{
+use crate::parser::frontend::ast::{
 	EnumInitPayload, EnumPatternPayload, ExprId, MatchArm, PatternId, PatternKind, Symbol,
 };
 use crate::sema::defs::{EnumId, VariantShape};

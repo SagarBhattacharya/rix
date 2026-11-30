@@ -8,7 +8,7 @@ use crate::backend::rix_ir::utils::scope::ScopeManager;
 use crate::backend::rix_ir::{
 	BlockId, RixBasicBlock, RixInstr, RixModule, RixPhi, RixProcedure, RixTerm, ValueId,
 };
-use crate::parser::ast::{AstRepo, Symbol};
+use crate::parser::frontend::ast::{AstRepo, Symbol};
 use crate::sema::check::types::CheckedModule;
 use crate::sema::defs::DefRegistry;
 

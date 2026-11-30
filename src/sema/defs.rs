@@ -3,7 +3,7 @@ use typed_index_collections::TiVec;
 
 use crate::FxIndexMap;
 use crate::backend::rix_ir::StructLayout;
-use crate::parser::ast::{Span, Symbol};
+use crate::parser::frontend::ast::{Span, Symbol};
 use crate::sema::loader::ModuleId;
 use crate::sema::types::{TypeId, TypeKind, TypePool};
 

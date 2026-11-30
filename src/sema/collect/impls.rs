@@ -1,7 +1,7 @@
 use rustc_hash::FxHashMap;
 
 use crate::diagnostics::SemaError;
-use crate::parser::ast::{FnDecl, ImplBlock, Span, Symbol};
+use crate::parser::frontend::ast::{FnDecl, ImplBlock, Span, Symbol};
 use crate::sema::collect::GraphCollector;
 use crate::sema::defs::{DefId, FnSigInfo, ImplInfo, InterfaceId, InterfaceInfo, MethodEntry};
 use crate::sema::loader::ModuleId;

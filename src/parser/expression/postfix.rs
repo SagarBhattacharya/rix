@@ -1,8 +1,8 @@
-use crate::parser::ast::{EnumInitPayload, ExprId, ExprKind, FieldInit, Span};
 use crate::parser::engine::Parser;
 use crate::parser::engine::shared::{IdentHead, Literal};
 use crate::parser::expression::pratt::ExprCtx;
-use crate::parser::lexer::Token;
+use crate::parser::frontend::ast::{EnumInitPayload, ExprId, ExprKind, FieldInit, Span};
+use crate::parser::frontend::lexer::Token;
 
 impl Parser<'_, '_> {
 	/// `PostfixOp = "(" [ ArgList ] ")" | "." IDENT [ "::" "<" TypeList ">" ] [ "(" [ ArgList ] ")" ] | "[" Expr "]" ;`

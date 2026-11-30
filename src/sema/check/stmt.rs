@@ -1,5 +1,5 @@
 use crate::diagnostics::SemaError;
-use crate::parser::ast::{AssignOp, Block, ExprId, ExprKind, StmtId, StmtKind};
+use crate::parser::frontend::ast::{AssignOp, Block, ExprId, ExprKind, StmtId, StmtKind};
 use crate::sema::check::types::VarAccess;
 use crate::sema::check::{Checker, LocalBinding};
 use crate::sema::types::{TypeId, TypeKind};

@@ -2,12 +2,12 @@ use rustc_hash::FxHashSet;
 
 use crate::FxIndexMap;
 use crate::diagnostics::SemaError;
-use crate::parser::ast::{
+use crate::parser::frontend::ast::{
 	EnumInitPayload, EnumPatternPayload, ExprId, FieldInit, MatchArm, PatternId, PatternKind, Span,
 	Symbol,
 };
 use crate::sema::check::{Checker, LocalBinding};
-use crate::sema::defs::{DefId, EnumId, StructId, VariantShape};
+use crate::sema::defs::{DefId, EnumId, VariantShape};
 use crate::sema::types::{TypeId, TypeKind};
 
 impl Checker<'_> {

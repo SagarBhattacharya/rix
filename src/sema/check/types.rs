@@ -1,7 +1,7 @@
 use rix_abi::{BuiltinFn, IntrinsicMethod};
 use typed_index_collections::{TiVec, ti_vec};
 
-use crate::parser::ast::{AstRepo, ExprId, PatternId, StmtId, Symbol};
+use crate::parser::frontend::ast::{AstRepo, ExprId, PatternId, StmtId, Symbol};
 use crate::sema::defs::{DefRegistry, EnumId, FnId, InterfaceId};
 use crate::sema::loader::ModuleId;
 use crate::sema::types::TypeId;

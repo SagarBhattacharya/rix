@@ -2,7 +2,7 @@ use lasso::Rodeo;
 
 use crate::FxIndexSet;
 use crate::diagnostics::SemaError;
-use crate::parser::ast::{Span, Symbol, TypeAnn, TypeAnnKind};
+use crate::parser::frontend::ast::{Span, Symbol, TypeAnn, TypeAnnKind};
 
 /// Dense, `Copy` handle to an interned type stored inside a [`TypePool`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

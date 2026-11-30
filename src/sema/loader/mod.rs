@@ -9,7 +9,7 @@ use rustc_hash::FxHashMap;
 use typed_index_collections::TiVec;
 
 use crate::diagnostics::{DiagBag, FileId, LoadError, SourceMap};
-use crate::parser::ast::{ItemId, ItemKind, Span};
+use crate::parser::frontend::ast::{ItemId, ItemKind, Span};
 use crate::parser::{ParsedUnit, parse_file_shared};
 use fs::FileProvider;
 
