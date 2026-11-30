@@ -422,6 +422,8 @@ impl Checker<'_> {
 					});
 					return;
 				};
+				self.enum_patterns[pattern_id] = Some(enum_id);
+
 				if let TypeKind::Enum(expected_id) = self.registry.types.kind(expected_ty)
 					&& expected_id != enum_id.0
 				{

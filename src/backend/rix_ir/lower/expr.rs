@@ -1,12 +1,12 @@
-use rix_abi::{InternalFn, IntrinsicMethod, Mangler, Tagged};
+use rix_abi::{InternalFn, IntrinsicMethod, Tagged};
 
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::utils::Binding;
 use crate::backend::rix_ir::{IrBinOp, IrUnaryOp, RixInstr, RixTerm, ValueId};
 use crate::parser::ast::{AssignOp, BinaryOp, EnumInitPayload, ExprId, ExprKind, Symbol, UnaryOp};
-use crate::semantic::check::types::Callee;
-use crate::semantic::check::types::ImplicitEnumCtor;
-use crate::semantic::collect::types::{OPTION_ENUM_ID, RESULT_ENUM_ID, TypeId};
+use crate::sema::check::types::{Callee, ImplicitEnumCtor};
+use crate::sema::defs::{EnumId, StructId};
+use crate::sema::types::{OPTION_ENUM_ID, RESULT_ENUM_ID, TypeId, TypeKind};
 
 impl RixProcedureBuilder<'_> {
 	pub(super) fn lower_expr(&mut self, expr_id: ExprId) -> ValueId {
@@ -127,7 +127,7 @@ impl RixProcedureBuilder<'_> {
 				let lowered_args = self.lower_call_args(args);
 				let dst = self.ids.next_value();
 
-				match self
+				match *self
 					.resolved
 					.callee_of(expr_id)
 					.expect("call validated by sema")
@@ -135,12 +135,13 @@ impl RixProcedureBuilder<'_> {
 					Callee::Builtin(func) => {
 						self.emit(RixInstr::RuntimeCall {
 							dst,
-							func: (*func).into(),
+							func: func.into(),
 							args: lowered_args,
 						});
 					}
-					Callee::User(callee) => {
-						self.emit_direct_call(dst, self.ast.resolve(*callee).to_string(), lowered_args);
+					Callee::UserFn(fn_id) => {
+						let mangled = self.registry.fn_def(fn_id).info.mangled_name.clone();
+						self.emit_direct_call(dst, mangled, lowered_args);
 					}
 					Callee::Method(_)
 					| Callee::AssocFn { .. }
@@ -154,31 +155,44 @@ impl RixProcedureBuilder<'_> {
 				dst
 			}
 
-			ExprKind::PathCall { args, .. } => {
-				match self
+			ExprKind::PathCall {
+				qualifier,
+				member,
+				args,
+			} => {
+				match *self
 					.resolved
 					.callee_of(expr_id)
 					.expect("path call validated by sema")
 				{
-					Callee::EnumVariantTuple { enum_name, variant } => {
-						let payload = EnumInitPayload::Tuple(args.clone());
-						self.lower_enum_init(*enum_name, *variant, &payload)
-					}
-					Callee::AssocFn {
-						target_type,
-						method,
-					} => {
+					Callee::UserFn(fn_id) => {
+						let mangled = self.registry.fn_def(fn_id).info.mangled_name.clone();
 						let lowered_args = self.lower_call_args(args);
-						let mangled = Mangler::inherent_method_id(
-							self.ast.resolve(*target_type),
-							self.ast.resolve(*method),
-						)
-						.to_string();
 						let dst = self.ids.next_value();
 						self.emit_direct_call(dst, mangled, lowered_args);
 						dst
 					}
-					_ => unreachable!("invalid callee for PathCall"),
+					Callee::EnumVariantTuple { enum_id, variant } => {
+						self.lower_enum_tuple_by_id(enum_id, variant, args)
+					}
+					Callee::AssocFn { target_ty, method } => {
+						let mangled = self
+							.registry
+							.assoc_fns
+							.get(&(target_ty, method))
+							.expect("semantic analysis verified associated function")
+							.sig
+							.mangled_name
+							.clone();
+						let lowered_args = self.lower_call_args(args);
+						let dst = self.ids.next_value();
+						self.emit_direct_call(dst, mangled, lowered_args);
+						dst
+					}
+					_ => {
+						let payload = EnumInitPayload::Tuple(args.clone());
+						self.lower_enum_init(expr_id, *qualifier, *member, &payload)
+					}
 				}
 			}
 
@@ -189,7 +203,7 @@ impl RixProcedureBuilder<'_> {
 				call_args.extend(self.lower_call_args(args));
 
 				let dst = self.ids.next_value();
-				match self
+				match *self
 					.resolved
 					.callee_of(expr_id)
 					.expect("method validated by sema")
@@ -197,26 +211,37 @@ impl RixProcedureBuilder<'_> {
 					Callee::Method(method) => {
 						self.emit(RixInstr::RuntimeCall {
 							dst,
-							func: (*method).into(),
+							func: method.into(),
 							args: call_args,
 						});
 					}
-					Callee::User(callee) => {
-						self.emit_direct_call(dst, self.ast.resolve(*callee).to_string(), call_args);
+					Callee::UserFn(fn_id) => {
+						let mangled = self.registry.fn_def(fn_id).info.mangled_name.clone();
+						self.emit_direct_call(dst, mangled, call_args);
 					}
 					Callee::StaticMethod {
-						target_type,
-						interface_name,
+						target_ty,
+						interface_id,
 						method,
 					} => {
-						let target_str = self.ast.resolve(*target_type);
-						let method_str = self.ast.resolve(*method);
-						let mangled = match interface_name {
-							Some(iface) => {
-								Mangler::impl_method_id(target_str, self.ast.resolve(*iface), method_str)
-									.to_string()
-							}
-							None => Mangler::inherent_method_id(target_str, method_str).to_string(),
+						let mangled = match interface_id {
+							Some(iface_id) => self
+								.registry
+								.impl_blocks
+								.iter()
+								.find(|imp| imp.target_ty == target_ty && imp.interface_id == Some(iface_id))
+								.and_then(|imp| imp.methods.get(&method))
+								.expect("semantic analysis verified interface impl method")
+								.mangled_name
+								.clone(),
+							None => self
+								.registry
+								.inherent_methods
+								.get(&(target_ty, method))
+								.expect("semantic analysis verified inherent method")
+								.sig
+								.mangled_name
+								.clone(),
 						};
 						self.emit_direct_call(dst, mangled, call_args);
 					}
@@ -225,8 +250,8 @@ impl RixProcedureBuilder<'_> {
 						slot_idx,
 						..
 					} => {
-						let iface_arg = self.emit_const(Tagged(i64::from(*interface_id)));
-						let slot_arg = self.emit_const(Tagged(i64::from(*slot_idx)));
+						let iface_arg = self.emit_const(Tagged(i64::from(interface_id.0)));
+						let slot_arg = self.emit_const(Tagged(i64::from(slot_idx)));
 						let fn_ptr = self.ids.next_value();
 						self.emit(RixInstr::RuntimeCall {
 							dst: fn_ptr,
@@ -240,7 +265,7 @@ impl RixProcedureBuilder<'_> {
 						});
 					}
 					Callee::DuckMethod { method } => {
-						let method_str_idx = self.intern_symbol(*method);
+						let method_str_idx = self.intern_symbol(method);
 						let fn_ptr = self.ids.next_value();
 						self.emit(RixInstr::DuckLookup {
 							dst: fn_ptr,
@@ -304,13 +329,22 @@ impl RixProcedureBuilder<'_> {
 				else_branch,
 			} => self.lower_if(*cond, then_branch, *else_branch),
 
-			ExprKind::StructInit { name, fields } => {
-				let info = &self.resolved.struct_defs[name];
-				let (type_id, field_count) = (info.type_id, info.fields.len() as u32);
+			ExprKind::StructInit { fields, .. } => {
+				let TypeKind::Struct(type_id) =
+					self.registry.types.kind(self.inner_expr_type(expr_id))
+				else {
+					unreachable!("semantic analysis verified struct initializer type");
+				};
+				let field_count = self
+					.registry
+					.struct_def(StructId(type_id))
+					.info
+					.fields
+					.len() as u32;
 
 				let lowered_fields: Vec<(Symbol, ValueId)> = fields
 					.iter()
-					.map(|f| (f.name.clone(), self.lower_expr(f.value)))
+					.map(|f| (f.name, self.lower_expr(f.value)))
 					.collect();
 
 				let obj = self.ids.next_value();
@@ -350,7 +384,7 @@ impl RixProcedureBuilder<'_> {
 				enum_name,
 				variant,
 				payload,
-			} => self.lower_enum_init(*enum_name, *variant, payload),
+			} => self.lower_enum_init(expr_id, *enum_name, *variant, payload),
 
 			ExprKind::Match { scrutinee, arms } => self.lower_match(expr_id, *scrutinee, arms),
 
@@ -385,6 +419,51 @@ impl RixProcedureBuilder<'_> {
 
 			_ => unreachable!("unsupported expression rejected during semantic analysis"),
 		}
+	}
+
+	pub(super) fn inner_expr_type(&self, expr_id: ExprId) -> TypeId {
+		let ty = self.resolved.type_of(expr_id);
+		match (
+			self.resolved.implicit_enum_ctors[expr_id],
+			self.registry.types.kind(ty),
+		) {
+			(Some(ImplicitEnumCtor::OptionSome), TypeKind::Option(inner)) => inner,
+			(Some(ImplicitEnumCtor::ResultOk), TypeKind::Result { ok, .. }) => ok,
+			_ => ty,
+		}
+	}
+
+	fn lower_enum_tuple_by_id(
+		&mut self,
+		enum_id: EnumId,
+		variant: Symbol,
+		args: &[ExprId],
+	) -> ValueId {
+		let variant_idx = match enum_id.0 {
+			OPTION_ENUM_ID => match self.interner.resolve(&variant) {
+				"Some" => 0,
+				"None" => 1,
+				other => unreachable!("invalid Option variant `{other}`"),
+			},
+			RESULT_ENUM_ID => match self.interner.resolve(&variant) {
+				"Ok" => 0,
+				"Err" => 1,
+				other => unreachable!("invalid Result variant `{other}`"),
+			},
+			_ => {
+				self
+					.registry
+					.enum_def(enum_id)
+					.info
+					.variants
+					.get(&variant)
+					.expect("semantic analysis verified enum variant")
+					.variant_idx
+			}
+		};
+
+		let slots = self.lower_call_args(args);
+		self.lower_enum_values(enum_id.0, variant_idx, slots)
 	}
 
 	pub(super) fn lower_assign(&mut self, target_id: ExprId, op: AssignOp, value_id: ExprId) {

@@ -9,8 +9,9 @@ use thiserror::Error;
 use rix::backend::codegen::emit_qbe;
 use rix::backend::rix_ir::lower::RixModuleBuilder;
 use rix::diagnostics::{DiagBag, SourceMap, render_diagnostics};
-use rix::parser::parse_file;
-use rix::semantic;
+use rix::sema::analyze_graph;
+use rix::sema::loader::fs::OsFileProvider;
+use rix::sema::loader::{LoaderConfig, load_graph};
 
 #[derive(CliParser)]
 #[command(name = "rix", about = "The rix programming language compiler")]
@@ -84,26 +85,17 @@ fn run_file(source_path: &Path, emit_ir: bool, emit_ssa: bool) -> Result<u8, Com
 		.and_then(|s| s.to_str())
 		.ok_or_else(|| CompileError::InvalidFileName(source_path.to_path_buf()))?;
 
-	let src = fs::read_to_string(source_path).map_err(|source| CompileError::Io {
-		path: source_path.to_path_buf(),
-		source,
-	})?;
-
 	let out_dir = Path::new("out");
 	fs::create_dir_all(out_dir).map_err(|source| CompileError::Io {
 		path: out_dir.to_path_buf(),
 		source,
 	})?;
 
-	let mut sources = SourceMap::new();
-	let file_id = sources.add(source_path.display().to_string(), src);
-
 	let runtime_lib = ensure_runtime_lib()?;
 	let bin_path = compile_source(
 		out_dir,
 		&runtime_lib,
-		&sources,
-		file_id,
+		source_path,
 		slug,
 		emit_ir,
 		emit_ssa,
@@ -147,25 +139,34 @@ fn ensure_runtime_lib() -> Result<PathBuf, CompileError> {
 fn compile_source(
 	out_dir: &Path,
 	runtime_obj: &Path,
-	sources: &SourceMap,
-	file_id: rix::diagnostics::FileId,
+	source_path: &Path,
 	slug: &str,
 	emit_ir: bool,
 	emit_ssa: bool,
 ) -> Result<PathBuf, CompileError> {
+	let mut sources = SourceMap::new();
 	let mut diag = DiagBag::new();
-	diag.set_current_file(file_id);
+	let config = resolve_loader_config(source_path);
 
-	let src = sources.buffer(file_id);
-	let parsed = parse_file(file_id, src, &mut diag);
-	let checked = semantic::analyze(&parsed, &mut diag);
+	let Some(graph) = load_graph(
+		source_path,
+		&config,
+		&OsFileProvider,
+		&mut sources,
+		&mut diag,
+	) else {
+		render_diagnostics(&sources, diag.items());
+		return Err(CompileError::DiagnosticsFailed(diag.error_count()));
+	};
+
+	let checked = analyze_graph(&graph, &sources, &mut diag);
 
 	if diag.has_errors() {
-		render_diagnostics(sources, diag.items());
+		render_diagnostics(&sources, diag.items());
 		return Err(CompileError::DiagnosticsFailed(diag.error_count()));
 	}
 
-	let ir_module = RixModuleBuilder::new().lower(&parsed, &checked);
+	let ir_module = RixModuleBuilder::new().lower_graph(&graph, &checked);
 
 	if emit_ir {
 		println!("=== Core SSA IR ({slug}) ===\n{ir_module}");
@@ -216,4 +217,24 @@ fn run_cmd(cmd: &mut Command, step: &str) -> Result<(), CompileError> {
 		});
 	}
 	Ok(())
+}
+
+fn resolve_loader_config(entry_path: &Path) -> LoaderConfig {
+	let mut cfg = LoaderConfig::from_env();
+
+	if std::env::var_os("RIX_STD_PATH").is_none() && !Path::new("std").is_dir() {
+		let repo_std = Path::new(env!("CARGO_MANIFEST_DIR")).join("std");
+		if repo_std.is_dir() {
+			cfg.std_root = Some(repo_std);
+		}
+	}
+
+	if cfg.package_root.is_none() {
+		cfg.package_root = entry_path
+			.canonicalize()
+			.ok()
+			.and_then(|p| p.parent().map(Path::to_path_buf));
+	}
+
+	cfg
 }

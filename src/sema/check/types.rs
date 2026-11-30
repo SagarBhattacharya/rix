@@ -1,7 +1,7 @@
 use rix_abi::{BuiltinFn, IntrinsicMethod};
 use typed_index_collections::{TiVec, ti_vec};
 
-use crate::parser::ast::{AstRepo, ExprId, StmtId, Symbol};
+use crate::parser::ast::{AstRepo, ExprId, PatternId, StmtId, Symbol};
 use crate::sema::defs::{DefRegistry, EnumId, FnId, InterfaceId};
 use crate::sema::loader::ModuleId;
 use crate::sema::types::TypeId;
@@ -67,6 +67,7 @@ pub struct CheckedModule {
 	pub ident_access: TiVec<ExprId, Option<VarAccess>>,
 	pub decl_access: TiVec<StmtId, Option<VarAccess>>,
 	pub call_targets: TiVec<ExprId, Option<Callee>>,
+	pub enum_patterns: TiVec<PatternId, Option<EnumId>>,
 	pub exhaustive_matches: TiVec<ExprId, bool>,
 	pub try_kinds: TiVec<ExprId, Option<TryKind>>,
 	pub implicit_enum_ctors: TiVec<ExprId, Option<ImplicitEnumCtor>>,
@@ -77,12 +78,14 @@ impl CheckedModule {
 	pub fn new(ast: &AstRepo) -> Self {
 		let exprs = ast.expr_count();
 		let stmts = ast.stmt_count();
+		let patterns = ast.pattern_count();
 
 		Self {
 			expr_types: ti_vec![TypeId::UNKNOWN; exprs],
 			ident_access: ti_vec![None; exprs],
 			decl_access: ti_vec![None; stmts],
 			call_targets: ti_vec![None; exprs],
+			enum_patterns: ti_vec![None; patterns],
 			exhaustive_matches: ti_vec![false; exprs],
 			try_kinds: ti_vec![None; exprs],
 			implicit_enum_ctors: ti_vec![None; exprs],

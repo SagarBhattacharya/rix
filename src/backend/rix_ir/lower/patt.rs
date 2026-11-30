@@ -6,18 +6,19 @@ use crate::backend::rix_ir::{BlockId, IrBinOp, RixInstr, RixPhi, RixTerm, ValueI
 use crate::parser::ast::{
 	EnumInitPayload, EnumPatternPayload, ExprId, MatchArm, PatternId, PatternKind, Symbol,
 };
-use crate::semantic::collect::syms::VariantShape;
-use crate::semantic::collect::types::{OPTION_ENUM_ID, RESULT_ENUM_ID};
+use crate::sema::defs::{EnumId, VariantShape};
+use crate::sema::types::{OPTION_ENUM_ID, RESULT_ENUM_ID, TypeKind};
 
 impl RixProcedureBuilder<'_> {
 	pub(super) fn lower_enum_init(
 		&mut self,
+		expr_id: ExprId,
 		enum_name: Symbol,
 		variant: Symbol,
 		payload: &EnumInitPayload,
 	) -> ValueId {
 		let (enum_id, variant_idx, slot_values) = if let Some((enum_id, variant_idx)) =
-			builtin_enum_variant(self.ast.resolve(enum_name), self.ast.resolve(variant))
+			builtin_enum_variant(self.interner.resolve(&enum_name), self.interner.resolve(&variant))
 		{
 			let slots = match payload {
 				EnumInitPayload::Unit => Vec::new(),
@@ -26,25 +27,32 @@ impl RixProcedureBuilder<'_> {
 			};
 			(enum_id, variant_idx, slots)
 		} else {
-			let enum_info = &self.resolved.enum_defs[&enum_name];
-			let var_info = &enum_info.variants[&variant];
+			let TypeKind::Enum(enum_raw) = self.registry.types.kind(self.inner_expr_type(expr_id))
+			else {
+				unreachable!("semantic analysis verified enum initializer type");
+			};
+
+			let enum_id = EnumId(enum_raw);
+			let var_info = &self.registry.enum_def(enum_id).info.variants[&variant];
+			let variant_idx = var_info.variant_idx;
+
 			let slots: Vec<ValueId> = match (&var_info.shape, payload) {
 				(VariantShape::Unit, EnumInitPayload::Unit) => Vec::new(),
 				(VariantShape::Tuple(_), EnumInitPayload::Tuple(exprs)) => {
 					exprs.iter().map(|&e| self.lower_expr(e)).collect()
 				}
 				(VariantShape::Struct { fields }, EnumInitPayload::Struct(inits)) => {
-					let field_order: Vec<Symbol> = fields.keys().cloned().collect();
+					let field_order: Vec<Symbol> = fields.keys().copied().collect();
 					let mut evaluated = FxHashMap::with_capacity_and_hasher(inits.len(), Default::default());
 
 					for init in inits {
-						evaluated.insert(init.name.clone(), self.lower_expr(init.value));
+						evaluated.insert(init.name, self.lower_expr(init.value));
 					}
 					field_order.iter().map(|fname| evaluated[fname]).collect()
 				}
 				_ => unreachable!("enum payload validated by sema"),
 			};
-			(enum_info.enum_id, var_info.variant_idx, slots)
+			(enum_id.0, variant_idx, slots)
 		};
 
 		self.lower_enum_values(enum_id, variant_idx, slot_values)
@@ -175,7 +183,7 @@ impl RixProcedureBuilder<'_> {
 				payload,
 			} => {
 				if let Some((enum_id, variant_idx)) =
-					builtin_enum_variant(self.ast.resolve(*enum_name), self.ast.resolve(*variant))
+					builtin_enum_variant(self.interner.resolve(enum_name), self.interner.resolve(variant))
 				{
 					self.emit_enum_tag_branch(val, enum_id, variant_idx, on_fail);
 					match payload {
@@ -190,12 +198,12 @@ impl RixProcedureBuilder<'_> {
 					return;
 				}
 
-				let enum_info = &self.resolved.enum_defs[enum_name];
-				let enum_id = enum_info.enum_id;
-				let var_info = &enum_info.variants[variant];
+				let enum_id = self.resolved.enum_patterns[pattern_id]
+					.expect("semantic analysis recorded EnumId on enum pattern");
+				let var_info = &self.registry.enum_def(enum_id).info.variants[variant];
 				let variant_idx = var_info.variant_idx;
 
-				self.emit_enum_tag_branch(val, enum_id, variant_idx, on_fail);
+				self.emit_enum_tag_branch(val, enum_id.0, variant_idx, on_fail);
 
 				match (&var_info.shape, payload) {
 					(VariantShape::Unit, EnumPatternPayload::Unit) => {}

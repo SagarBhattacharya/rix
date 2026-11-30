@@ -1,0 +1,17 @@
+pub fn assert(cond: Bool, msg: Str) {
+	if !cond {
+		panic("assertion failed: ${msg}");
+	}
+}
+
+pub fn assert_eq_int(actual: Int, expected: Int, label: Str) {
+	if actual != expected {
+		panic("assertion failed (${label}): expected ${expected}, got ${actual}");
+	}
+}
+
+pub fn assert_eq_str(actual: Str, expected: Str, label: Str) {
+	if actual != expected {
+		panic("assertion failed (${label}): expected \"${expected}\", got \"${actual}\"");
+	}
+}

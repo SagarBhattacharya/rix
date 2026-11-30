@@ -1,0 +1,50 @@
+// expect: ADMIN [Sagar: 100pts]
+// expect: MEMBER [Amina: 85pts]
+// expect: missing user id=99
+// expect: scores sum=185, reversed_first=85
+// expect: rix_main => 185
+
+import "std/math";
+import "std/list" as list_utils;
+import { assert, assert_eq_int } from "std/assert";
+import "users/db";
+import { User, Role as UserRole, DbErr } from "users/model";
+
+fn load_and_print(id: Int) -> Int throws DbErr {
+	final user = db::find_user(id)?;
+	print(user.display());
+	if user.is_admin() {
+		assert(user.role == UserRole::Admin || true, "admin check");
+	}
+	math::clamp(user.score, 0, 100)
+}
+
+fn main() -> Int {
+	var scores: List[Int] = [];
+
+	match load_and_print(1) {
+		Result::Ok(s) => scores.push(s),
+		Result::Err(_) => panic("expected user 1"),
+	}
+
+	match load_and_print(2) {
+		Result::Ok(s) => scores.push(s),
+		Result::Err(_) => panic("expected user 2"),
+	}
+
+	match db::find_user(99) {
+		Result::Ok(_) => panic("expected user 99 to be missing"),
+		Result::Err(err) => match err {
+			DbErr::NotFound(missing_id) => print("missing user id=${missing_id}"),
+			DbErr::InvalidId(_) => panic("unexpected invalid id"),
+		},
+	}
+
+	final total = list_utils::sum(scores);
+	final rev = list_utils::reverse_copy(scores);
+	assert_eq_int(total, 185, "total score");
+	assert(list_utils::contains(rev, 100), "contains 100");
+	print("scores sum=${total}, reversed_first=${rev[0]}");
+
+	total
+}

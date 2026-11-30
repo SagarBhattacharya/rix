@@ -1,0 +1,6 @@
+import "std/math";
+
+pub fn badge(name: Str, score: Int) -> Str {
+	final clamped = math::clamp(score, 0, 100);
+	"[${name}: ${clamped}pts]"
+}

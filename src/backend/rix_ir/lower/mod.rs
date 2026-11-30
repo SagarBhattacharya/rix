@@ -1,13 +1,14 @@
-use rix_abi::{HeapKind, Mangler};
+use lasso::Rodeo;
+use rix_abi::HeapKind;
 
 use crate::FxIndexSet;
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::{ItableLayout, RixModule, RixProcedure, RixTerm};
-use crate::parser::ParsedUnit;
-use crate::parser::ast::{AstRepo, FnDecl, ItemKind, Param, Symbol};
-use crate::semantic::check::types::CheckedModule;
-use crate::semantic::collect::syms::ImplInfo;
-use crate::semantic::collect::types::{OPTION_ENUM_ID, RESULT_ENUM_ID, TypeId, TypeKind};
+use crate::parser::ast::{AstRepo, FnDecl, ItemId, ItemKind, Param, Symbol};
+use crate::sema::check::types::{CheckedGraph, CheckedModule};
+use crate::sema::defs::{DefRegistry, ImplInfo, StructId};
+use crate::sema::loader::{ModuleGraph, ModuleId};
+use crate::sema::types::{OPTION_ENUM_ID, RESULT_ENUM_ID, TypeId, TypeKind};
 
 mod ctrl;
 mod expr;
@@ -32,51 +33,85 @@ impl RixModuleBuilder {
 		}
 	}
 
-	pub fn lower(mut self, parsed_unit: &ParsedUnit, resolved: &CheckedModule) -> RixModule {
-		self.module.structs = resolved.struct_layouts.clone();
-		self.module.itables = build_itables(&parsed_unit.ast, resolved);
+	pub fn lower_graph(mut self, graph: &ModuleGraph, checked_graph: &CheckedGraph) -> RixModule {
+		let registry = &checked_graph.registry;
+		self.module.structs = registry.struct_layouts.clone();
+		self.module.itables = build_itables(&graph.interner, registry);
 
-		let self_sym = parsed_unit.ast.lookup("self");
+		let self_sym = graph.interner.get("self");
 
-		for &item_id in &parsed_unit.program.items {
-			match &parsed_unit.ast[item_id].kind {
+		for &mod_id in &graph.order {
+			let unit = graph.module(mod_id);
+			let resolved = &checked_graph.modules[mod_id];
+			self.lower_module_unit(
+				mod_id,
+				&graph.interner,
+				&unit.parsed.ast,
+				&unit.parsed.program.items,
+				registry,
+				resolved,
+				self_sym,
+			);
+		}
+
+		self.module
+	}
+
+	#[allow(clippy::too_many_arguments)]
+	fn lower_module_unit(
+		&mut self,
+		mod_id: ModuleId,
+		interner: &Rodeo,
+		ast: &AstRepo,
+		items: &[ItemId],
+		registry: &DefRegistry,
+		resolved: &CheckedModule,
+		self_sym: Option<Symbol>,
+	) {
+		for &item_id in items {
+			match &ast[item_id].kind {
 				ItemKind::Fn(decl) => {
+					let Some(def) = registry
+						.fns
+						.iter()
+						.find(|f| f.meta.module == mod_id && f.meta.span == decl.span)
+					else {
+						continue;
+					};
 					let proc = self.lower_fn(
-						&parsed_unit.ast,
+						interner,
+						ast,
+						registry,
 						resolved,
 						decl,
-						parsed_unit.ast.resolve(decl.name).to_string(),
+						def.info.mangled_name.clone(),
 						None,
-						resolved.fn_sigs[&decl.name].ret_type,
+						def.info.ret_type,
 					);
 					self.module.functions.push(proc);
 				}
 				ItemKind::Impl(impl_decl) => {
-					let target_str = parsed_unit.ast.resolve(impl_decl.target_type);
+					let Some(imp) = registry
+						.impl_blocks
+						.iter()
+						.find(|b| b.module == mod_id && b.span == impl_decl.span)
+					else {
+						continue;
+					};
 
 					for method in &impl_decl.methods {
-						let method_str = parsed_unit.ast.resolve(method.name);
-						let mangled_name = match impl_decl.interface_name {
-							Some(iface_sym) => {
-								Mangler::impl_method_id(target_str, parsed_unit.ast.resolve(iface_sym), method_str)
-									.to_string()
-							}
-							None => Mangler::inherent_method_id(target_str, method_str).to_string(),
+						let Some(sig) = imp.methods.get(&method.name) else {
+							continue;
 						};
-						let ret_ty = resolved
-							.impl_blocks
-							.iter()
-							.find(|imp| imp.span == impl_decl.span)
-							.and_then(|imp| imp.methods.get(&method.name))
-							.expect("method signature must be collected")
-							.ret_type;
 						let proc = self.lower_fn(
-							&parsed_unit.ast,
+							interner,
+							ast,
+							registry,
 							resolved,
 							method,
-							mangled_name,
+							sig.mangled_name.clone(),
 							self_sym,
-							ret_ty,
+							sig.ret_type,
 						);
 						self.module.functions.push(proc);
 					}
@@ -84,20 +119,22 @@ impl RixModuleBuilder {
 				_ => {}
 			}
 		}
-
-		self.module
 	}
 
+	#[allow(clippy::too_many_arguments)]
 	fn lower_fn(
 		&mut self,
+		interner: &Rodeo,
 		ast: &AstRepo,
+		registry: &DefRegistry,
 		resolved: &CheckedModule,
 		decl: &FnDecl,
 		proc_name: String,
 		self_sym: Option<Symbol>,
 		ret_ty: TypeId,
 	) -> RixProcedure {
-		let mut builder = RixProcedureBuilder::new(ast, resolved, &mut self.module, proc_name);
+		let mut builder =
+			RixProcedureBuilder::new(interner, ast, registry, resolved, &mut self.module, proc_name);
 
 		let entry = builder.new_block("entry");
 		builder.switch_to(entry);
@@ -116,7 +153,7 @@ impl RixModuleBuilder {
 
 		if let Some(mut tail) = builder.lower_block(&decl.body) {
 			if decl.body.tail_expr.is_none() {
-				match resolved.types.kind(ret_ty) {
+				match registry.types.kind(ret_ty) {
 					TypeKind::Option(inner) if inner == TypeId::UNIT => {
 						tail = builder.lower_enum_values(OPTION_ENUM_ID, 0, vec![tail]);
 					}
@@ -133,42 +170,48 @@ impl RixModuleBuilder {
 	}
 }
 
-fn build_itables(ast: &AstRepo, resolved: &CheckedModule) -> Vec<ItableLayout> {
-	resolved
+fn build_itables(interner: &Rodeo, registry: &DefRegistry) -> Vec<ItableLayout> {
+	registry
 		.impl_blocks
 		.iter()
-		.filter_map(|imp| lower_itable(ast, resolved, imp))
+		.filter_map(|imp| lower_itable(interner, registry, imp))
 		.collect()
 }
 
-fn lower_itable(ast: &AstRepo, resolved: &CheckedModule, imp: &ImplInfo) -> Option<ItableLayout> {
-	let (heap_kind, concrete_type_id) = match resolved.types.kind(imp.target_ty) {
-		TypeKind::Struct(id) => (HeapKind::Struct as u8, id),
-		TypeKind::Enum(id) => (HeapKind::Enum as u8, u32::from(id)),
+fn lower_itable(interner: &Rodeo, registry: &DefRegistry, imp: &ImplInfo) -> Option<ItableLayout> {
+	let (heap_kind, concrete_type_id, canonical_target) = match registry.types.kind(imp.target_ty) {
+		TypeKind::Struct(id) => (
+			HeapKind::Struct as u8,
+			id,
+			registry.struct_layouts[StructId(id).index()].name.clone(),
+		),
+		TypeKind::Enum(id) => (
+			HeapKind::Enum as u8,
+			u32::from(id),
+			format!("enum_{id}_{}", interner.resolve(&imp.target_type)),
+		),
 		_ => return None,
 	};
 
-	let target_str = ast.resolve(imp.target_type);
+	match imp.interface_id {
+		Some(iface_id) => {
+			let iface_def = registry.interface_def(iface_id);
+			let iface_str = format!("iface_{}_{}", iface_id.0, interner.resolve(&iface_def.meta.name));
 
-	match imp.interface_name {
-		Some(iface_sym) => {
-			let iface_info = resolved.interface_defs.get(&iface_sym)?;
-			let iface_str = ast.resolve(iface_sym);
-
-			let mut methods = Vec::with_capacity(iface_info.methods.len());
-			let mut method_names = Vec::with_capacity(iface_info.methods.len());
-			for &method_sym in iface_info.methods.keys() {
-				let method_str = ast.resolve(method_sym);
-				methods.push(Mangler::impl_method_id(target_str, iface_str, method_str).to_string());
-				method_names.push(method_str.to_string());
+			let mut methods = Vec::with_capacity(iface_def.info.methods.len());
+			let mut method_names = Vec::with_capacity(iface_def.info.methods.len());
+			for &method_sym in iface_def.info.methods.keys() {
+				let sig = imp.methods.get(&method_sym)?;
+				methods.push(sig.mangled_name.clone());
+				method_names.push(interner.resolve(&method_sym).to_string());
 			}
 
 			Some(ItableLayout {
-				target_type: target_str.to_string(),
-				interface_name: iface_str.to_string(),
+				target_type: canonical_target,
+				interface_name: iface_str,
 				heap_kind,
 				concrete_type_id,
-				interface_id: iface_info.interface_id,
+				interface_id: iface_id.0,
 				methods,
 				method_names,
 			})
@@ -176,17 +219,16 @@ fn lower_itable(ast: &AstRepo, resolved: &CheckedModule, imp: &ImplInfo) -> Opti
 		None => {
 			let mut methods = Vec::new();
 			let mut method_names = Vec::new();
-			for &method_sym in imp.methods.keys() {
+			for (&method_sym, sig) in &imp.methods {
 				// Only `self`-receiver methods are eligible for dynamic method dispatch.
-				if !resolved
+				if !registry
 					.inherent_methods
 					.contains_key(&(imp.target_ty, method_sym))
 				{
 					continue;
 				}
-				let method_str = ast.resolve(method_sym);
-				methods.push(Mangler::inherent_method_id(target_str, method_str).to_string());
-				method_names.push(method_str.to_string());
+				methods.push(sig.mangled_name.clone());
+				method_names.push(interner.resolve(&method_sym).to_string());
 			}
 
 			if methods.is_empty() {
@@ -194,7 +236,7 @@ fn lower_itable(ast: &AstRepo, resolved: &CheckedModule, imp: &ImplInfo) -> Opti
 			}
 
 			Some(ItableLayout {
-				target_type: target_str.to_string(),
+				target_type: canonical_target,
 				interface_name: "inherent".to_string(),
 				heap_kind,
 				concrete_type_id,

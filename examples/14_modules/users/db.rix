@@ -1,0 +1,21 @@
+import { User, Role, DbErr } from "model";
+
+pub fn seed_users() -> List[User] {
+	[
+		User::new(1, "Sagar", Role::Admin, 120),
+		User::new(2, "Amina", Role::Member, 85),
+	]
+}
+
+pub fn find_user(id: Int) -> User throws DbErr {
+	if id <= 0 {
+		return Err(DbErr::InvalidId(id));
+	}
+	final users = seed_users();
+	for u in users {
+		if u.id == id {
+			return u;
+		}
+	}
+	Err(DbErr::NotFound(id))
+}

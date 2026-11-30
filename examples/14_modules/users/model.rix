@@ -1,0 +1,44 @@
+import "package/shared/format" as fmt;
+
+pub enum Role {
+	Member,
+	Admin,
+}
+
+pub enum DbErr {
+	InvalidId(Int),
+	NotFound(Int),
+}
+
+pub struct User {
+	id: Int,
+	name: Str,
+	role: Role,
+	score: Int,
+}
+
+impl User {
+	pub fn new(id: Int, name: Str, role: Role, score: Int) -> User {
+		User {
+			id: id,
+			name: name,
+			role: role,
+			score: score,
+		}
+	}
+
+	pub fn display(self) -> Str {
+		final tag = match self.role {
+			Role::Admin => "ADMIN",
+			Role::Member => "MEMBER",
+		};
+		"${tag} ${fmt::badge(self.name, self.score)}"
+	}
+
+	pub fn is_admin(self) -> Bool {
+		match self.role {
+			Role::Admin => true,
+			Role::Member => false,
+		}
+	}
+}

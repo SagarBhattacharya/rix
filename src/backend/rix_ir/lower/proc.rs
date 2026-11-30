@@ -1,3 +1,4 @@
+use lasso::Rodeo;
 use rix_abi::Tagged;
 
 use crate::backend::rix_ir::utils::builder::RixBlockBuilder;
@@ -8,10 +9,13 @@ use crate::backend::rix_ir::{
 	BlockId, RixBasicBlock, RixInstr, RixModule, RixPhi, RixProcedure, RixTerm, ValueId,
 };
 use crate::parser::ast::{AstRepo, Symbol};
-use crate::semantic::check::types::CheckedModule;
+use crate::sema::check::types::CheckedModule;
+use crate::sema::defs::DefRegistry;
 
 pub struct RixProcedureBuilder<'a> {
+	pub(super) interner: &'a Rodeo,
 	pub(super) ast: &'a AstRepo,
+	pub(super) registry: &'a DefRegistry,
 	pub(super) resolved: &'a CheckedModule,
 	pub(super) module: &'a mut RixModule,
 	pub(super) name: String,
@@ -25,13 +29,17 @@ pub struct RixProcedureBuilder<'a> {
 
 impl<'a> RixProcedureBuilder<'a> {
 	pub fn new(
+		interner: &'a Rodeo,
 		ast: &'a AstRepo,
+		registry: &'a DefRegistry,
 		resolved: &'a CheckedModule,
 		module: &'a mut RixModule,
 		name: String,
 	) -> Self {
 		Self {
+			interner,
 			ast,
+			registry,
 			resolved,
 			module,
 			name,
@@ -65,7 +73,7 @@ impl<'a> RixProcedureBuilder<'a> {
 impl RixProcedureBuilder<'_> {
 	#[inline]
 	pub(super) fn intern_symbol(&mut self, sym: Symbol) -> usize {
-		let text = self.ast.resolve(sym);
+		let text = self.interner.resolve(&sym);
 		if let Some(idx) = self.module.string_literals.get_index_of(text) {
 			idx
 		} else {

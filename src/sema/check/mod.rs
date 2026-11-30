@@ -9,11 +9,9 @@ use rustc_hash::FxHashMap;
 use typed_index_collections::{TiVec, ti_vec};
 
 use crate::diagnostics::{DiagBag, SemaError, SourceMap};
-use crate::parser::ast::{
-	AstRepo, ExprId, FnDecl, ItemKind, Param, Program, Span, StmtId, Symbol, TypeAnn,
-};
+use crate::parser::ast::{AstRepo, ExprId, FnDecl, ItemKind, Param, PatternId, Program, Span, StmtId, Symbol, TypeAnn};
 use crate::sema::collect::CollectedGraph;
-use crate::sema::defs::{DefId, DefRegistry, FnSigInfo, InterfaceId, ModuleScope};
+use crate::sema::defs::{DefId, DefRegistry, EnumId, FnSigInfo, InterfaceId, ModuleScope};
 use crate::sema::loader::{ModuleGraph, ModuleId};
 use crate::sema::types::{TypeId, resolve_type_ann};
 use types::{Callee, CheckedGraph, CheckedModule, ImplicitEnumCtor, TryKind, VarAccess};
@@ -38,6 +36,7 @@ pub(super) struct Checker<'a> {
 	pub decl_access: TiVec<StmtId, Option<VarAccess>>,
 	pub call_targets: TiVec<ExprId, Option<Callee>>,
 	pub exhaustive_matches: TiVec<ExprId, bool>,
+	pub enum_patterns: TiVec<PatternId, Option<EnumId>>,
 	pub try_kinds: TiVec<ExprId, Option<TryKind>>,
 	pub implicit_enum_ctors: TiVec<ExprId, Option<ImplicitEnumCtor>>,
 	pub implicit_return_ctors: TiVec<ExprId, Option<ImplicitEnumCtor>>,
@@ -60,6 +59,7 @@ impl<'a> Checker<'a> {
 	) -> Self {
 		let exprs = ast.expr_count();
 		let stmts = ast.stmt_count();
+		let patterns = ast.pattern_count();
 
 		Self {
 			mod_id,
@@ -73,6 +73,7 @@ impl<'a> Checker<'a> {
 			ident_access: ti_vec![None; exprs],
 			decl_access: ti_vec![None; stmts],
 			call_targets: ti_vec![None; exprs],
+			enum_patterns: ti_vec![None; patterns],
 			exhaustive_matches: ti_vec![false; exprs],
 			try_kinds: ti_vec![None; exprs],
 			implicit_enum_ctors: ti_vec![None; exprs],
@@ -131,6 +132,7 @@ impl<'a> Checker<'a> {
 			ident_access: self.ident_access,
 			decl_access: self.decl_access,
 			call_targets: self.call_targets,
+			enum_patterns: self.enum_patterns,
 			exhaustive_matches: self.exhaustive_matches,
 			try_kinds: self.try_kinds,
 			implicit_enum_ctors: self.implicit_enum_ctors,
