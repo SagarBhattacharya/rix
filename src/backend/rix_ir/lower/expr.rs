@@ -3,9 +3,7 @@ use rix_abi::{InternalFn, IntrinsicMethod, Mangler, Tagged};
 use crate::backend::rix_ir::lower::proc::RixProcedureBuilder;
 use crate::backend::rix_ir::utils::Binding;
 use crate::backend::rix_ir::{IrBinOp, IrUnaryOp, RixInstr, RixTerm, ValueId};
-use crate::parser::ast::{
-	AssignOp, BinaryOp, EnumInitPayload, ExprId, ExprKind, Symbol, UnaryOp,
-};
+use crate::parser::ast::{AssignOp, BinaryOp, EnumInitPayload, ExprId, ExprKind, Symbol, UnaryOp};
 use crate::semantic::check::types::Callee;
 use crate::semantic::check::types::ImplicitEnumCtor;
 use crate::semantic::collect::types::{OPTION_ENUM_ID, RESULT_ENUM_ID, TypeId};

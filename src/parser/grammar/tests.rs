@@ -2,8 +2,7 @@ use std::sync::Arc;
 
 use crate::diagnostics::{DiagBag, Diagnostic};
 use crate::parser::ast::{
-	AssignOp, AstRepo, EnumPatternPayload, ItemKind,
-	PatternKind, Program, StmtKind, TypeAnnKind,
+	AssignOp, AstRepo, EnumPatternPayload, ItemKind, PatternKind, Program, StmtKind, TypeAnnKind,
 };
 use crate::parser::engine::Parser;
 use lasso::Rodeo;
@@ -90,7 +89,9 @@ fn parses_nested_patterns_with_negative_literals_and_field_punning() {
 
 	let mut parser = Parser::from_source(
 		r"Event::Request { method: Method::Post, body: Payload::Bytes(raw), retries: -1, ok }",
-		&mut ast, &mut interner, &mut diag
+		&mut ast,
+		&mut interner,
+		&mut diag,
 	);
 
 	let pat = parser.parse_pattern().expect("expected valid pattern");

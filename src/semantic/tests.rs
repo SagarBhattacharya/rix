@@ -2,9 +2,7 @@ use crate::diagnostics::{DiagBag, FileId, SemaError, SourceBuffer};
 use crate::parser::ast::{ExprId, ExprKind, ItemKind, Span, StmtKind};
 use crate::parser::{ParsedUnit, parse_file};
 use crate::semantic;
-use crate::semantic::check::types::{
-	Callee, CheckedModule, ImplicitEnumCtor, TryKind, VarAccess,
-};
+use crate::semantic::check::types::{Callee, CheckedModule, ImplicitEnumCtor, TryKind, VarAccess};
 
 fn analyze_ok(src: &str) -> (ParsedUnit, CheckedModule) {
 	let mut diag = DiagBag::new();

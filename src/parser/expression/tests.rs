@@ -1,7 +1,7 @@
-use lasso::Rodeo;
 use crate::diagnostics::DiagBag;
 use crate::parser::ast::{AstRepo, BinaryOp, ExprId, ExprKind};
 use crate::parser::engine::Parser;
+use lasso::Rodeo;
 
 fn parse_expr_ok(src: &str) -> (AstRepo, ExprId) {
 	let mut ast = AstRepo::new();
@@ -87,7 +87,7 @@ fn desugars_interpolated_strings_and_preserves_error_offsets() {
 	let mut err_ast = AstRepo::new();
 	let mut diag = DiagBag::new();
 	let mut interner = Rodeo::new();
-	
+
 	let mut parser = Parser::from_source(src, &mut err_ast, &mut interner, &mut diag);
 	assert!(parser.parse_expr().is_err());
 	assert_eq!(diag.items().len(), 1);

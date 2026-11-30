@@ -6,15 +6,14 @@ mod tests;
 
 use crate::diagnostics::{DiagBag, ParseError};
 use crate::parser::ast::{
-	AstRepo, ExprId, ExprKind, ItemId, ItemKind,
-	PatternId, PatternKind, Span, StmtId, StmtKind,
+	AstRepo, ExprId, ExprKind, ItemId, ItemKind, PatternId, PatternKind, Span, StmtId, StmtKind,
 	Symbol,
 };
 use crate::parser::lexer::Token;
+use lasso::Rodeo;
 use logos::Logos;
 use recovery::TokenSet;
 use std::cell::Cell;
-use lasso::Rodeo;
 
 #[derive(Debug, Clone, Copy)]
 pub struct SpannedToken {

@@ -8,8 +8,7 @@ pub struct FileId(pub u32);
 impl From<usize> for FileId {
 	#[inline]
 	fn from(idx: usize) -> Self {
-		Self(u32::try_from(idx)
-			.expect("SourceMap exceeded u32::MAX files"))
+		Self(u32::try_from(idx).expect("SourceMap exceeded u32::MAX files"))
 	}
 }
 
@@ -83,11 +82,7 @@ impl SourceMap {
 		Self::default()
 	}
 
-	pub fn add(
-		&mut self, 
-		name: impl Into<Arc<str>>, 
-		buffer: impl Into<SourceBuffer>
-	) -> FileId {
+	pub fn add(&mut self, name: impl Into<Arc<str>>, buffer: impl Into<SourceBuffer>) -> FileId {
 		let buffer = buffer.into();
 		let ariadne = ariadne::Source::from(buffer.clone());
 		self.entries.push_and_get_key(SourceEntry {

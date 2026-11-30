@@ -4,8 +4,8 @@ pub(crate) mod expression;
 pub(crate) mod grammar;
 pub(crate) mod lexer;
 
-use std::sync::Arc;
 use lasso::Rodeo;
+use std::sync::Arc;
 
 use crate::diagnostics::{DiagBag, FileId, SourceBuffer};
 use ast::{AstRepo, Program, Span};

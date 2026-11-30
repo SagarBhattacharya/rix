@@ -95,6 +95,10 @@ impl Parser<'_, '_> {
 			let alias = if self.eat(Token::As) {
 				Some(self.expect_ident("expected alias identifier after `as`")?.0)
 			} else {
+				let default_name = path.rsplit('/').next().unwrap_or(&path);
+				if !default_name.is_empty() {
+					self.intern(default_name);
+				}
 				None
 			};
 			(ImportKind::Module { alias }, path, path_span)

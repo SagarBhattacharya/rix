@@ -492,8 +492,39 @@ pub enum SemaError {
 	#[error("float and string literal patterns are not yet supported")]
 	UnsupportedLiteralPattern { span: Span },
 
-	#[error("module imports are not yet lowered")]
-	ImportsNotYetSupported { span: Span },
+	// --- Modules, Imports & Visibility ---
+	#[error("cannot find `{name}` in module `{module}`")]
+	UnresolvedImportItem {
+		name: String,
+		module: String,
+		span: Span,
+	},
+
+	#[error("`{name}` in module `{module}` is private")]
+	PrivateImportItem {
+		name: String,
+		module: String,
+		span: Span,
+		defined_at: Span,
+	},
+
+	#[error("duplicate imported binding `{name}`")]
+	DuplicateImportBinding { name: String, span: Span },
+
+	#[error("method `{method}` on `{ty}` is private")]
+	PrivateMethod {
+		method: String,
+		ty: String,
+		span: Span,
+		defined_at: Span,
+	},
+
+	#[error("cannot call `{item}` on module `{module}`")]
+	NotCallableInModule {
+		item: String,
+		module: String,
+		span: Span,
+	},
 
 	#[error("cannot redefine built-in type `{name}`")]
 	ReservedBuiltinType { name: String, span: Span },
@@ -654,7 +685,11 @@ impl From<SemaError> for Diagnostic {
 			| SemaError::EnumPatternTypeMismatch { span, .. }
 			| SemaError::EnumPatternKindMismatch { span, .. }
 			| SemaError::UnsupportedLiteralPattern { span }
-			| SemaError::ImportsNotYetSupported { span }
+			| SemaError::UnresolvedImportItem { span, .. }
+			| SemaError::PrivateImportItem { span, .. }
+			| SemaError::DuplicateImportBinding { span, .. }
+			| SemaError::PrivateMethod { span, .. }
+			| SemaError::NotCallableInModule { span, .. }
 			| SemaError::NonExhaustiveMatch { span, .. } => Diagnostic::error(msg, span),
 		}
 	}

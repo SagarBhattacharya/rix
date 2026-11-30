@@ -67,12 +67,7 @@ impl<'a> Collector<'a> {
 				ItemKind::Fn(decl) => {
 					self.register_fn(decl);
 				}
-				ItemKind::Import(decl) => {
-					self
-						.errors
-						.push(SemaError::ImportsNotYetSupported { span: decl.span });
-				}
-				ItemKind::Impl(_) | ItemKind::Error => {}
+				ItemKind::Impl(_) | ItemKind::Error | ItemKind::Import(_) => {}
 			}
 		}
 
@@ -183,9 +178,6 @@ impl<'a> Collector<'a> {
 	}
 }
 
-pub(crate) fn collect_program(
-	ast: &AstRepo,
-	program: &Program,
-) -> (SymbolEnv, Vec<SemaError>) {
+pub(crate) fn collect_program(ast: &AstRepo, program: &Program) -> (SymbolEnv, Vec<SemaError>) {
 	Collector::new(ast).run(program)
 }

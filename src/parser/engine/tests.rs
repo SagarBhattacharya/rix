@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use crate::diagnostics::DiagBag;
 use crate::parser::ast::{AstRepo, Span, TypeAnnKind};
 use crate::parser::engine::Parser;
@@ -6,6 +5,7 @@ use crate::parser::engine::recovery::ITEM_RECOVERY;
 use crate::parser::lexer::{Token, TokenKind};
 use enumset::enum_set;
 use lasso::Rodeo;
+use std::sync::Arc;
 
 #[test]
 fn token_set_matches_exact_members() {
@@ -23,10 +23,7 @@ fn with_offset_shifts_token_and_error_spans() {
 	let mut diag = DiagBag::new();
 	let mut interner = Rodeo::new();
 
-	let parser = Parser::with_offset(
-		"fn @", 100,
-		&mut ast, &mut interner, &mut diag
-	);
+	let parser = Parser::with_offset("fn @", 100, &mut ast, &mut interner, &mut diag);
 
 	assert_eq!(parser.span(), Span::new(100, 102));
 	assert_eq!(diag.items().len(), 1);
@@ -39,10 +36,7 @@ fn recover_from_advances_past_stuck_token_and_stops_at_boundary() {
 	let mut diag = DiagBag::new();
 	let mut interner = Rodeo::new();
 
-	let mut parser = Parser::from_source(
-		"123 junk fn ok() {}",
-		&mut ast, &mut interner, &mut diag
-	);
+	let mut parser = Parser::from_source("123 junk fn ok() {}", &mut ast, &mut interner, &mut diag);
 
 	parser.recover_from(0, ITEM_RECOVERY, false);
 	assert_eq!(parser.curr(), Token::Fn);

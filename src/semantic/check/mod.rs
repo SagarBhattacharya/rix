@@ -11,9 +11,7 @@ use crate::diagnostics::SemaError;
 use crate::parser::ast::{
 	AstRepo, ExprId, FnDecl, ItemKind, Param, Program, Span, StmtId, Symbol, TypeAnn,
 };
-use crate::semantic::check::types::{
-	Callee, CheckedModule, ImplicitEnumCtor, TryKind, VarAccess,
-};
+use crate::semantic::check::types::{Callee, CheckedModule, ImplicitEnumCtor, TryKind, VarAccess};
 use crate::semantic::collect::syms::{FnSigInfo, SymbolEnv};
 use crate::semantic::collect::types::{NominalKind, TypeId, resolve_type_ann};
 

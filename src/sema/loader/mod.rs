@@ -112,7 +112,10 @@ pub fn load_graph(
 
 	let shared_interner = Arc::new(loader.interner);
 	for module in &mut loader.modules {
-		module.parsed.ast.attach_interner(Arc::clone(&shared_interner));
+		module
+			.parsed
+			.ast
+			.attach_interner(Arc::clone(&shared_interner));
 	}
 
 	Some(ModuleGraph {
@@ -193,10 +196,12 @@ impl GraphLoader<'_> {
 			.program
 			.items
 			.iter()
-			.filter_map(|&item_id| match &self.modules[id].parsed.ast[item_id].kind {
-				ItemKind::Import(decl) => Some((item_id, decl.path.clone(), decl.path_span)),
-				_ => None,
-			})
+			.filter_map(
+				|&item_id| match &self.modules[id].parsed.ast[item_id].kind {
+					ItemKind::Import(decl) => Some((item_id, decl.path.clone(), decl.path_span)),
+					_ => None,
+				},
+			)
 			.collect();
 
 		let prev_file = self.diag.current_file();
@@ -208,9 +213,12 @@ impl GraphLoader<'_> {
 				continue;
 			};
 
-			if let Some(target_id) =
-				self.load_file(&target.fs_path, &target.display_name, target.canonical_path, path_span)
-			{
+			if let Some(target_id) = self.load_file(
+				&target.fs_path,
+				&target.display_name,
+				target.canonical_path,
+				path_span,
+			) {
 				resolved_imports.push(ResolvedImport {
 					item_id,
 					target: target_id,
@@ -440,8 +448,14 @@ mod tests {
 		let mut sources = SourceMap::new();
 		let mut diag = DiagBag::new();
 
-		let graph = load_graph(Path::new("/app/main.rix"), &cfg, &fs, &mut sources, &mut diag)
-			.expect("graph should load");
+		let graph = load_graph(
+			Path::new("/app/main.rix"),
+			&cfg,
+			&fs,
+			&mut sources,
+			&mut diag,
+		)
+		.expect("graph should load");
 
 		assert!(!diag.has_errors(), "unexpected errors: {:?}", diag.items());
 		assert_eq!(graph.modules.len(), 4);
@@ -455,8 +469,16 @@ mod tests {
 		assert_eq!(paths, vec!["main", "users$db", "shared$util", "std$io"]);
 
 		// Shared Rodeo produces identical Symbol handles across separate files.
-		let sym_in_util = graph.modules[FileId(2)].parsed.ast.lookup("helper").unwrap();
-		let sym_in_main = graph.modules[FileId(0)].parsed.ast.lookup("helper").unwrap();
+		let sym_in_util = graph.modules[FileId(2)]
+			.parsed
+			.ast
+			.lookup("helper")
+			.unwrap();
+		let sym_in_main = graph.modules[FileId(0)]
+			.parsed
+			.ast
+			.lookup("helper")
+			.unwrap();
 		assert_eq!(sym_in_util, sym_in_main);
 	}
 
