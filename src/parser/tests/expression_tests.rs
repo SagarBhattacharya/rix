@@ -1,15 +1,21 @@
 use crate::diagnostics::DiagBag;
-use crate::parser::engine::Parser;
+use crate::parser::engine::ParseContext;
 use crate::parser::frontend::ast::{AstRepo, BinaryOp, ExprId, ExprKind};
 use lasso::Rodeo;
+use crate::parser::components::ExprParser;
 
 fn parse_expr_ok(src: &str) -> (AstRepo, ExprId) {
 	let mut ast = AstRepo::new();
 	let mut diag = DiagBag::new();
 	let mut interner = Rodeo::new();
 
-	let mut parser = Parser::from_source(src, &mut ast, &mut interner, &mut diag);
-	let expr = parser.parse_expr().expect("expected valid expression");
+	let mut parser = ParseContext::from_source(
+		src, &mut ast, &mut interner, &mut diag
+	);
+	
+	let expr = ExprParser::parse(&mut parser, true)
+		.expect("expected valid expression");
+
 	assert!(!diag.has_errors(), "unexpected errors: {:?}", diag.items());
 	(ast, expr)
 }
@@ -88,8 +94,11 @@ fn desugars_interpolated_strings_and_preserves_error_offsets() {
 	let mut diag = DiagBag::new();
 	let mut interner = Rodeo::new();
 
-	let mut parser = Parser::from_source(src, &mut err_ast, &mut interner, &mut diag);
-	assert!(parser.parse_expr().is_err());
+	let mut parser = ParseContext::from_source(
+		src, &mut err_ast, &mut interner, &mut diag
+	);
+	
+	assert!(ExprParser::parse(&mut parser, true).is_err());
 	assert_eq!(diag.items().len(), 1);
 	assert_eq!(
 		diag.items()[0].primary.start as usize,
@@ -107,4 +116,24 @@ fn parses_nested_interpolated_strings() {
 			..
 		}
 	));
+}
+
+#[test]
+fn reports_unterminated_interpolated_string() {
+	let mut ast = AstRepo::new();
+	let mut diag = DiagBag::new();
+	let mut interner = Rodeo::new();
+
+	let mut parser = ParseContext::from_source(
+		r#""unterminated string"#,
+		&mut ast,
+		&mut interner,
+		&mut diag,
+	);
+
+	assert!(ExprParser::parse(&mut parser, true).is_err());
+
+	assert!(diag.items().iter().any(|error| {
+		error.message == "unterminated string literal"
+	}));
 }

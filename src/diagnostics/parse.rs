@@ -24,6 +24,9 @@ pub enum ParseError {
 
 	#[error("omit the `.rix` extension in import paths")]
 	ExplicitRixExtension { span: Span },
+
+	#[error("unterminated string literal")]
+	UnterminatedString { span: Span },
 }
 
 impl From<ParseError> for Diagnostic {
@@ -36,6 +39,7 @@ impl From<ParseError> for Diagnostic {
 			| ParseError::UnclosedInterpolation { span }
 			| ParseError::TrailingInterpolationTokens { span }
 			| ParseError::ExplicitRixExtension { span }
+			| ParseError::UnterminatedString { span }
 			| ParseError::InvalidNegativePattern { span } => span,
 		};
 		Diagnostic::error(msg, span)

@@ -36,6 +36,12 @@ pub(crate) const MEMBER_RECOVERY: &[Token] = &[
 	Token::RBrace,
 ];
 
+/// Tokens at which match-arm parsing can resume.
+pub(crate) const MATCH_ARM_RECOVERY: &[Token] = &[
+	Token::Comma,
+	Token::RBrace,
+];
+
 /// Determines whether recovery consumes a synchronization token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RecoveryMode {

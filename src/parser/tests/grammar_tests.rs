@@ -1,32 +1,28 @@
 use std::sync::Arc;
 
-use crate::diagnostics::{DiagBag, Diagnostic};
-use crate::parser::engine::Parser;
+use crate::diagnostics::{DiagBag, Diagnostic, FileId, SourceBuffer};
+use crate::parser::engine::ParseContext;
 use crate::parser::frontend::ast::{
 	AssignOp, AstRepo, EnumPatternPayload, ItemKind, PatternKind, Program, StmtKind, TypeAnnKind,
 };
 use lasso::Rodeo;
+use crate::parser::Parser;
+use crate::parser::components::PatternParser;
 
 fn parse_program_ok(src: &str) -> (AstRepo, Program) {
-	let mut ast = AstRepo::new();
+	let buffer = SourceBuffer::from_str(src);
 	let mut diag = DiagBag::new();
-	let mut interner = Rodeo::new();
-	let mut parser = Parser::from_source(src, &mut ast, &mut interner, &mut diag);
-	let prog = parser.parse_program();
-	ast.attach_interner(Arc::new(interner));
+	let parsed = Parser::parse_single(FileId(0), &buffer, &mut diag);
 	assert!(!diag.has_errors(), "unexpected errors: {:?}", diag.items());
-	(ast, prog)
+	(parsed.ast, parsed.program)
 }
 
 fn parse_program_err(src: &str) -> (AstRepo, Program, Vec<Diagnostic>) {
-	let mut ast = AstRepo::new();
+	let buffer = SourceBuffer::from_str(src);
 	let mut diag = DiagBag::new();
-	let mut interner = Rodeo::new();
-	let mut parser = Parser::from_source(src, &mut ast, &mut interner, &mut diag);
-	let prog = parser.parse_program();
-	ast.attach_interner(Arc::new(interner));
+	let parsed = Parser::parse_single(FileId(0), &buffer, &mut diag);
 	assert!(diag.has_errors(), "expected parse errors");
-	(ast, prog, diag.into_items())
+	(parsed.ast, parsed.program, diag.into_items())
 }
 
 #[test]
@@ -87,14 +83,14 @@ fn parses_nested_patterns_with_negative_literals_and_field_punning() {
 	let mut diag = DiagBag::new();
 	let mut interner = Rodeo::new();
 
-	let mut parser = Parser::from_source(
+	let mut parser = ParseContext::from_source(
 		r"Event::Request { method: Method::Post, body: Payload::Bytes(raw), retries: -1, ok }",
 		&mut ast,
 		&mut interner,
 		&mut diag,
 	);
 
-	let pat = parser.parse_pattern().expect("expected valid pattern");
+	let pat = PatternParser::parse(&mut parser).expect("expected valid pattern");
 	ast.attach_interner(Arc::new(interner));
 	assert!(!diag.has_errors());
 
@@ -254,4 +250,32 @@ fn parses_generics_and_turbofish_calls() {
 	};
 	assert_eq!(s.type_params.len(), 1);
 	assert_eq!(ast.resolve(s.type_params[0].name), "T");
+}
+
+#[test]
+fn rejects_turbofish_in_patterns() {
+	let mut ast = AstRepo::new();
+	let mut diag = DiagBag::new();
+	let mut interner = Rodeo::new();
+
+	let mut parser = ParseContext::from_source(
+		"Foo::<Int>",
+		&mut ast,
+		&mut interner,
+		&mut diag,
+	);
+
+	assert!(PatternParser::parse(&mut parser).is_err());
+	assert!(diag.has_errors());
+}
+
+#[test]
+fn reports_unterminated_string_in_import_path() {
+	let (_, _, errors) = parse_program_err(
+		r#"import "some/module"#,
+	);
+
+	assert!(errors.iter().any(|error| {
+		error.message == "unterminated string literal"
+	}));
 }

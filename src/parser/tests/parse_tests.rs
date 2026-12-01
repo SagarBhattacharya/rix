@@ -1,10 +1,11 @@
 use crate::diagnostics::DiagBag;
-use crate::parser::engine::Parser;
+use crate::parser::engine::ParseContext;
 use crate::parser::engine::recovery::{ITEM_RECOVERY, RecoveryMode, STMT_RECOVERY};
 use crate::parser::frontend::ast::{AstRepo, Span, TypeAnnKind};
 use crate::parser::frontend::lexer::Token;
 use lasso::Rodeo;
 use std::sync::Arc;
+use crate::parser::components::TypeParser;
 
 #[test]
 fn with_offset_shifts_token_and_error_spans() {
@@ -12,9 +13,9 @@ fn with_offset_shifts_token_and_error_spans() {
 	let mut diag = DiagBag::new();
 	let mut interner = Rodeo::new();
 
-	let parser = Parser::with_offset("fn @", 100, &mut ast, &mut interner, &mut diag);
+	let parser = ParseContext::with_offset("fn @", 100, &mut ast, &mut interner, &mut diag);
 
-	assert_eq!(parser.span(), Span::new(100, 102));
+	assert_eq!(parser.cursor.span(), Span::new(100, 102));
 	assert_eq!(diag.items().len(), 1);
 	assert_eq!(diag.items()[0].primary, Span::new(103, 104));
 }
@@ -25,13 +26,13 @@ fn recover_from_advances_past_stuck_token_and_stops_at_boundary() {
 	let mut diag = DiagBag::new();
 	let mut interner = Rodeo::new();
 
-	let mut parser = Parser::from_source("123 junk fn ok() {}", &mut ast, &mut interner, &mut diag);
+	let mut parser = ParseContext::from_source("123 junk fn ok() {}", &mut ast, &mut interner, &mut diag);
 
 	parser.recover_from(0, ITEM_RECOVERY, RecoveryMode::ConsumeSemicolon);
 	assert_eq!(parser.curr(), Token::Fn);
 
 	// When already sitting on a recovery token at `start_pos`, guarantees +1 forward step.
-	let stuck_pos = parser.position();
+	let stuck_pos = parser.cursor.position();
 	parser.recover_from(stuck_pos, ITEM_RECOVERY, RecoveryMode::Preserve);
 	assert_eq!(parser.curr(), Token::Ident);
 }
@@ -42,9 +43,8 @@ fn parses_delimited_lists_and_nested_type_annotations() {
 	let mut diag = DiagBag::new();
 	let mut interner = Rodeo::new();
 
-	let mut parser = Parser::from_source("Map<Str, List<Int>>", &mut ast, &mut interner, &mut diag);
-	let ty = parser
-		.parse_type_ann()
+	let mut parser = ParseContext::from_source("Map<Str, List<Int>>", &mut ast, &mut interner, &mut diag);
+	let ty = TypeParser::parse_type_ann(&mut parser)
 		.expect("expected valid type annotation");
 	ast.attach_interner(Arc::new(interner));
 
@@ -73,7 +73,7 @@ fn recovery_preserves_synchronization_tokens() {
 	let mut diag = DiagBag::new();
 	let mut interner = Rodeo::new();
 
-	let mut parser = Parser::from_source(
+	let mut parser = ParseContext::from_source(
 		"123 fn main() {}",
 		&mut ast,
 		&mut interner,
@@ -91,7 +91,7 @@ fn recovery_can_consume_semicolon() {
 	let mut diag = DiagBag::new();
 	let mut interner = Rodeo::new();
 
-	let mut parser = Parser::from_source(
+	let mut parser = ParseContext::from_source(
 		"123 ; fn main() {}",
 		&mut ast,
 		&mut interner,
@@ -110,24 +110,24 @@ fn cursor_lookahead_does_not_consume_tokens_and_eof_is_stable() {
 	let mut interner = Rodeo::new();
 
 	let mut parser =
-		Parser::from_source("fn main() {}", &mut ast, &mut interner, &mut diag);
+		ParseContext::from_source("fn main() {}", &mut ast, &mut interner, &mut diag);
 
-	assert_eq!(parser.peek(0), Token::Fn);
-	assert_eq!(parser.peek(1), Token::Ident);
-	assert_eq!(parser.position(), 0);
+	assert_eq!(parser.cursor.peek(0), Token::Fn);
+	assert_eq!(parser.cursor.peek(1), Token::Ident);
+	assert_eq!(parser.cursor.position(), 0);
 	assert_eq!(parser.curr(), Token::Fn);
 
-	parser.bump();
+	parser.cursor.bump();
 
 	assert_eq!(parser.curr(), Token::Ident);
-	assert_eq!(parser.position(), 1);
-	assert_eq!(parser.peek(usize::MAX), Token::Eof);
+	assert_eq!(parser.cursor.position(), 1);
+	assert_eq!(parser.cursor.peek(usize::MAX), Token::Eof);
 
 	for _ in 0..20 {
-		parser.bump();
+		parser.cursor.bump();
 	}
 
 	assert_eq!(parser.curr(), Token::Eof);
-	parser.bump();
+	parser.cursor.bump();
 	assert_eq!(parser.curr(), Token::Eof);
 }

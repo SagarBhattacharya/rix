@@ -37,4 +37,3 @@ cargo run -- run examples/14_modules/main.rix --emit-ir --emit-ssa
 
 - [Architecture](docs/ARCHITECTURE.md) — Compiler pipeline and runtime representation.
 - [Roadmap](docs/ROADMAP.md) — Implemented features and possible future work.
-- [Syntax reference](GRAMMAR.ebnf) — Current language syntax.

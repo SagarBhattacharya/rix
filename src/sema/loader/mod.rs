@@ -10,8 +10,8 @@ use typed_index_collections::TiVec;
 
 use crate::diagnostics::{DiagBag, FileId, LoadError, SourceMap};
 use crate::parser::frontend::ast::{ItemId, ItemKind, Span};
-use crate::parser::{ParsedUnit, parse_file_shared};
 use fs::FileProvider;
+use crate::parser::{ParsedUnit, Parser};
 
 pub type ModuleId = FileId;
 
@@ -178,7 +178,7 @@ impl GraphLoader<'_> {
 		let id = self.sources.add(display_name, buffer.clone());
 		debug_assert_eq!(id.0 as usize, self.modules.len());
 
-		let parsed = parse_file_shared(id, &buffer, &mut self.interner, self.diag);
+		let parsed = Parser::parse(id, &buffer, &mut self.interner, self.diag);
 
 		self.by_path.insert(fs_path.to_path_buf(), id);
 		self.modules.push(ModuleUnit {

@@ -1,19 +1,22 @@
 use crate::diagnostics::ParseError;
-use crate::parser::engine::Parser;
-use crate::parser::engine::shared::unescape_literal;
+use crate::parser::components::expression::ExprParser;
+use crate::parser::components::{Literal, LiteralParser};
+use crate::parser::engine::ParseContext;
 use crate::parser::frontend::ast::{BinaryOp, ExprId, ExprKind, Span};
-use crate::parser::frontend::lexer::scan_interpolation_brace;
+use crate::parser::frontend::lexer::{scan_interpolation_brace, Token};
 
-impl Parser<'_, '_> {
+pub struct InterpolationParser;
+
+impl InterpolationParser {
 	/// Parses `"..."` and desugars `$ident` / `${expr}` segments into `+` concatenations
 	/// while preserving exact byte offsets for interpolated expressions and diagnostics.
-	pub(crate) fn parse_string_expr(&mut self) -> Result<ExprId, ()> {
-		let lit_span = self.bump().span;
-		let raw = self.slice(lit_span);
-		if raw.len() < 2 || !raw.ends_with('"') {
-			self
-				.diag
-				.emit(ParseError::UnclosedInterpolation { span: lit_span });
+	pub fn parse(ctx: &mut ParseContext) -> Result<ExprId, ()> {
+		let lit_span = ctx.cursor.bump().span;
+		let raw = ctx.cursor.slice(lit_span);
+		if !LiteralParser::is_terminated(raw) {
+			ctx.diag.emit(ParseError::UnterminatedString {
+				span: lit_span,
+			});
 			return Err(());
 		}
 
@@ -36,8 +39,8 @@ impl Parser<'_, '_> {
 			}
 
 			if bytes[i] == b'$' && bytes.get(i + 1) == Some(&b'{') {
-				self.flush_text_part(&mut parts, &mut text_buf, base, chunk_start, i as u32);
-				let (expr, next_i) = self.parse_interp_hole(inner, base, i, lit_span.end)?;
+				Self::flush_text_part(ctx, &mut parts, &mut text_buf, base, chunk_start, i as u32);
+				let (expr, next_i) = Self::parse_interp_hole(ctx, inner, base, i, lit_span.end)?;
 				parts.push(expr);
 				i = next_i;
 				chunk_start = i as u32;
@@ -45,8 +48,8 @@ impl Parser<'_, '_> {
 			}
 
 			if bytes[i] == b'$' && bytes.get(i + 1).copied().is_some_and(is_ident_start) {
-				self.flush_text_part(&mut parts, &mut text_buf, base, chunk_start, i as u32);
-				let (expr, next_i) = self.parse_interp_ident(inner, base, i);
+				Self::flush_text_part(ctx, &mut parts, &mut text_buf, base, chunk_start, i as u32);
+				let (expr, next_i) = Self::parse_interp_ident(ctx, inner, base, i);
 				parts.push(expr);
 				i = next_i;
 				chunk_start = i as u32;
@@ -58,58 +61,19 @@ impl Parser<'_, '_> {
 			i += ch.len_utf8();
 		}
 
-		if !text_buf.is_empty() || parts.is_empty() {
-			self.flush_text_part(
-				&mut parts,
-				&mut text_buf,
-				base,
-				chunk_start,
-				bytes.len() as u32,
-			);
-		}
-
-		Ok(self.join_concat_parts(parts, lit_span))
-	}
-
-	fn parse_interp_hole(
-		&mut self,
-		inner: &str,
-		base: u32,
-		dollar_idx: usize,
-		lit_end: u32,
-	) -> Result<(ExprId, usize), ()> {
-		let expr_start = dollar_idx + 2;
-		let Some(close_idx) = scan_interpolation_brace(inner.as_bytes(), expr_start) else {
-			self.diag.emit(ParseError::UnclosedInterpolation {
-				span: Span::new(base + dollar_idx as u32, lit_end),
-			});
-			return Err(());
-		};
-
-		let expr_src = &inner[expr_start..close_idx];
-		let mut sub_parser = Parser::with_offset(
-			expr_src,
-			base + expr_start as u32,
-			self.ast,
-			self.interner,
-			self.diag,
+		Self::flush_text_part(
+			ctx, 
+			&mut parts, 
+			&mut text_buf, 
+			base, 
+			chunk_start, 
+			bytes.len() as u32
 		);
-
-		let expr = sub_parser.parse_expr()?;
-		if !sub_parser.at(crate::parser::frontend::lexer::Token::Eof) {
-			sub_parser
-				.diag
-				.emit(ParseError::TrailingInterpolationTokens {
-					span: sub_parser.span(),
-				});
-			return Err(());
-		}
-
-		Ok((expr, close_idx + 1))
+		Ok(Self::join_concat_parts(ctx, parts, lit_span))
 	}
 
 	fn flush_text_part(
-		&mut self,
+		ctx: &mut ParseContext,
 		parts: &mut Vec<ExprId>,
 		buf: &mut String,
 		base: u32,
@@ -117,8 +81,8 @@ impl Parser<'_, '_> {
 		end: u32,
 	) {
 		if !buf.is_empty() || parts.is_empty() {
-			let id = self.alloc_expr(
-				ExprKind::Str(unescape_literal(buf)),
+			let id = ctx.ast.alloc_expr(
+				ExprKind::Str(LiteralParser::unescape(buf)),
 				Span::new(base + start, base + end),
 			);
 			parts.push(id);
@@ -126,30 +90,75 @@ impl Parser<'_, '_> {
 		}
 	}
 
-	fn parse_interp_ident(&mut self, inner: &str, base: u32, dollar_idx: usize) -> (ExprId, usize) {
+	fn parse_interp_hole(
+		ctx: &mut ParseContext,
+		inner: &str,
+		base: u32,
+		dollar_idx: usize,
+		lit_end: u32,
+	) -> Result<(ExprId, usize), ()> {
+		let expr_start = dollar_idx + 2;
+		let Some(close_idx) = scan_interpolation_brace(inner.as_bytes(), expr_start) else {
+			ctx.diag.emit(ParseError::UnclosedInterpolation {
+				span: Span::new(base + dollar_idx as u32, lit_end),
+			});
+			return Err(());
+		};
+
+		let expr_src = &inner[expr_start..close_idx];
+		let mut sub_parser = ParseContext::with_offset(
+			expr_src,
+			base + expr_start as u32,
+			ctx.ast,
+			ctx.interner,
+			ctx.diag,
+		);
+
+		let expr = ExprParser::parse(&mut sub_parser, true)?;
+		if !sub_parser.at(Token::Eof) {
+			sub_parser.diag
+				.emit(ParseError::TrailingInterpolationTokens {
+					span: sub_parser.cursor.span(),
+				});
+			return Err(());
+		}
+
+		Ok((expr, close_idx + 1))
+	}
+
+	fn parse_interp_ident(
+		ctx: &mut ParseContext,
+		inner: &str,
+		base: u32,
+		dollar_idx: usize
+	) -> (ExprId, usize) {
 		let bytes = inner.as_bytes();
 		let id_start = dollar_idx + 1;
 		let end = (id_start + 1..bytes.len())
 			.find(|&idx| !is_ident_continue(bytes[idx]))
 			.unwrap_or(bytes.len());
 
-		let sym = self.intern(&inner[id_start..end]);
-		let id = self.alloc_expr(
+		let sym = ctx.intern(&inner[id_start..end]);
+		let id = ctx.ast.alloc_expr(
 			ExprKind::Ident(sym),
 			Span::new(base + dollar_idx as u32, base + end as u32),
 		);
 		(id, end)
 	}
 
-	fn join_concat_parts(&mut self, parts: Vec<ExprId>, fallback_span: Span) -> ExprId {
+	fn join_concat_parts(
+		ctx: &mut ParseContext,
+		parts: Vec<ExprId>,
+		fallback_span: Span
+	) -> ExprId {
 		let mut iter = parts.into_iter();
 		let Some(mut acc) = iter.next() else {
-			return self.alloc_expr(ExprKind::Str(String::new()), fallback_span);
+			return ctx.ast.alloc_expr(ExprKind::Str(String::new()), fallback_span);
 		};
 
 		for next in iter {
-			let span = self.ast[acc].span.merge(self.ast[next].span);
-			acc = self.alloc_expr(
+			let span = ctx.ast[acc].span.merge(ctx.ast[next].span);
+			acc = ctx.ast.alloc_expr(
 				ExprKind::Binary {
 					lhs: acc,
 					op: BinaryOp::Add,
