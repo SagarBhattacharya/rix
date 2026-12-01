@@ -7,7 +7,7 @@ use crate::backend::rix_ir::{ItableLayout, RixModule, RixProcedure, RixTerm};
 use crate::parser::frontend::ast::{AstRepo, FnDecl, ItemId, ItemKind, Param, Symbol};
 use crate::sema::check::types::{CheckedGraph, CheckedModule};
 use crate::sema::defs::{DefRegistry, ImplInfo, StructId};
-use crate::sema::loader::{ModuleGraph, ModuleId};
+use crate::sema::loader::module::{ModuleGraph, ModuleId};
 use crate::sema::types::{OPTION_ENUM_ID, RESULT_ENUM_ID, TypeId, TypeKind};
 
 mod ctrl;

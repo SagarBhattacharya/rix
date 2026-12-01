@@ -13,7 +13,7 @@ use crate::sema::defs::{
 	DefId, DefMeta, EnumId, EnumInfo, FnId, FnSigInfo, GlobalDef, InterfaceId, InterfaceInfo,
 	InterfaceMethodInfo, StructId, StructInfo, VariantInfo, VariantShape,
 };
-use crate::sema::loader::ModuleId;
+use crate::sema::loader::module::ModuleId;
 use crate::sema::types::TypeId;
 
 impl GraphCollector<'_> {

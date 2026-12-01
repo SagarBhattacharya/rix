@@ -5,7 +5,7 @@ use crate::parser::frontend::ast::{EnumInitPayload, ExprId, ExprKind, Span, Symb
 use crate::sema::check::Checker;
 use crate::sema::check::types::Callee;
 use crate::sema::defs::{DefId, EnumId, ImplInfo, InterfaceId, StructId};
-use crate::sema::loader::ModuleId;
+use crate::sema::loader::module::ModuleId;
 use crate::sema::types::{TypeId, TypeKind};
 
 impl Checker<'_> {

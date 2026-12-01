@@ -7,7 +7,7 @@ use typed_index_collections::{TiVec, ti_vec};
 use crate::diagnostics::{DiagBag, SemaError, SourceMap};
 use crate::parser::frontend::ast::{ImportKind, ItemId, ItemKind, Param, Span, Symbol, TypeAnn};
 use crate::sema::defs::{DefId, DefRegistry, InterfaceId, ModuleScope};
-use crate::sema::loader::{ModuleGraph, ModuleId};
+use crate::sema::loader::module::{ModuleGraph, ModuleId};
 use crate::sema::types::{TypeId, resolve_type_ann};
 
 pub struct CollectedGraph {
@@ -321,52 +321,16 @@ impl<'a> GraphCollector<'a> {
 
 #[cfg(test)]
 mod tests {
-	use std::io;
-	use std::path::{Path, PathBuf};
-
-	use rustc_hash::FxHashMap;
+	use std::path::Path;
 
 	use super::*;
-	use crate::diagnostics::{FileId, SourceBuffer};
-	use crate::sema::loader::fs::FileProvider;
-	use crate::sema::loader::{LoaderConfig, load_graph};
-
-	#[derive(Default)]
-	struct MemoryFs(FxHashMap<PathBuf, SourceBuffer>);
-
-	impl MemoryFs {
-		fn add(&mut self, path: &str, src: &str) {
-			self
-				.0
-				.insert(PathBuf::from(path), SourceBuffer::from_str(src));
-		}
-	}
-
-	impl FileProvider for MemoryFs {
-		fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
-			if self.0.contains_key(path) {
-				Ok(path.to_path_buf())
-			} else {
-				Err(io::Error::new(io::ErrorKind::NotFound, "not found"))
-			}
-		}
-
-		fn is_file(&self, path: &Path) -> bool {
-			self.0.contains_key(path)
-		}
-
-		fn read_source(&self, path: &Path) -> io::Result<SourceBuffer> {
-			self
-				.0
-				.get(path)
-				.cloned()
-				.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "not found"))
-		}
-	}
+	use crate::diagnostics::FileId;
+	use crate::sema::loader::config::LoaderConfig;
+	use crate::sema::loader::provider::memory::MemoryFileProvider;
 
 	#[test]
 	fn collects_cross_module_types_imports_and_mangled_names() {
-		let mut fs = MemoryFs::default();
+		let mut fs = MemoryFileProvider::default();
 		fs.add(
 			"/app/users/db.rix",
 			r#"
@@ -390,7 +354,7 @@ mod tests {
 
 		let mut sources = SourceMap::new();
 		let mut diag = DiagBag::new();
-		let graph = load_graph(
+		let graph = ModuleGraph::load(
 			Path::new("/app/main.rix"),
 			&LoaderConfig::default(),
 			&fs,
@@ -418,7 +382,7 @@ mod tests {
 
 	#[test]
 	fn rejects_importing_private_or_missing_items() {
-		let mut fs = MemoryFs::default();
+		let mut fs = MemoryFileProvider::default();
 		fs.add("/app/lib.rix", "fn secret() {}");
 		fs.add(
 			"/app/main.rix",
@@ -430,7 +394,7 @@ mod tests {
 
 		let mut sources = SourceMap::new();
 		let mut diag = DiagBag::new();
-		let graph = load_graph(
+		let graph = ModuleGraph::load(
 			Path::new("/app/main.rix"),
 			&LoaderConfig::default(),
 			&fs,

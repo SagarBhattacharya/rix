@@ -10,8 +10,9 @@ use rix::backend::codegen::emit_qbe;
 use rix::backend::rix_ir::lower::RixModuleBuilder;
 use rix::diagnostics::{DiagBag, SourceMap, render_diagnostics};
 use rix::sema::analyze_graph;
-use rix::sema::loader::fs::OsFileProvider;
-use rix::sema::loader::{LoaderConfig, load_graph};
+use rix::sema::loader::provider::OsFileProvider;
+use rix::sema::loader::config::LoaderConfig;
+use rix::sema::loader::module::ModuleGraph;
 
 #[derive(CliParser)]
 #[command(name = "rix", about = "The rix programming language compiler")]
@@ -141,7 +142,7 @@ fn compile_source(
 	let mut diag = DiagBag::new();
 	let config = resolve_loader_config(source_path);
 
-	let Some(graph) = load_graph(
+	let Some(graph) = ModuleGraph::load(
 		source_path,
 		&config,
 		&OsFileProvider,

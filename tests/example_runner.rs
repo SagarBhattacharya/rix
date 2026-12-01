@@ -6,8 +6,9 @@ use rix::backend::codegen::emit_qbe;
 use rix::backend::rix_ir::lower::RixModuleBuilder;
 use rix::diagnostics::{DiagBag, SourceMap};
 use rix::sema::analyze_graph;
-use rix::sema::loader::fs::OsFileProvider;
-use rix::sema::loader::{LoaderConfig, load_graph};
+use rix::sema::loader::config::LoaderConfig;
+use rix::sema::loader::module::ModuleGraph;
+use rix::sema::loader::provider::OsFileProvider;
 
 struct ExampleCase {
 	slug: String,
@@ -141,7 +142,7 @@ fn compile_example(
 	let mut sources = SourceMap::new();
 	let mut diag = DiagBag::new();
 
-	let graph = load_graph(entry_path, config, &OsFileProvider, &mut sources, &mut diag)
+	let graph = ModuleGraph::load(entry_path, config, &OsFileProvider, &mut sources, &mut diag)
 		.unwrap_or_else(|| {
 			panic!(
 				"example `{slug}` failed module loading:\n{:#?}",

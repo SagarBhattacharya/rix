@@ -3,7 +3,7 @@ use typed_index_collections::{TiVec, ti_vec};
 
 use crate::parser::frontend::ast::{AstRepo, ExprId, PatternId, StmtId, Symbol};
 use crate::sema::defs::{DefRegistry, EnumId, FnId, InterfaceId};
-use crate::sema::loader::ModuleId;
+use crate::sema::loader::module::ModuleId;
 use crate::sema::types::TypeId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

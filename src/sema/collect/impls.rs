@@ -4,7 +4,7 @@ use crate::diagnostics::SemaError;
 use crate::parser::frontend::ast::{FnDecl, ImplBlock, Span, Symbol};
 use crate::sema::collect::GraphCollector;
 use crate::sema::defs::{DefId, FnSigInfo, ImplInfo, InterfaceId, InterfaceInfo, MethodEntry};
-use crate::sema::loader::ModuleId;
+use crate::sema::loader::module::ModuleId;
 use crate::sema::types::TypeId;
 
 impl GraphCollector<'_> {

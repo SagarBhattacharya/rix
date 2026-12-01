@@ -14,7 +14,7 @@ use crate::parser::frontend::ast::{
 };
 use crate::sema::collect::CollectedGraph;
 use crate::sema::defs::{DefId, DefRegistry, EnumId, FnSigInfo, InterfaceId, ModuleScope};
-use crate::sema::loader::{ModuleGraph, ModuleId};
+use crate::sema::loader::module::{ModuleGraph, ModuleId};
 use crate::sema::types::{TypeId, TypeKind, resolve_type_ann};
 use types::{Callee, CheckedGraph, CheckedModule, ImplicitEnumCtor, TryKind, VarAccess};
 

@@ -6,62 +6,30 @@ pub mod types;
 
 use crate::diagnostics::{DiagBag, SourceMap};
 use check::types::CheckedGraph;
-use loader::ModuleGraph;
+use loader::module::ModuleGraph;
 
 /// Runs multi-module declaration collection and type checking across `graph`.
-pub fn analyze_graph(graph: &ModuleGraph, sources: &SourceMap, diag: &mut DiagBag) -> CheckedGraph {
+pub fn analyze_graph(
+	graph: &ModuleGraph,
+	sources: &SourceMap,
+	diag: &mut DiagBag
+) -> CheckedGraph {
 	let collected = collect::collect_graph(graph, sources, diag);
 	check::check_graph(graph, sources, collected, diag)
 }
 
 #[cfg(test)]
 mod tests {
-	use std::io;
-	use std::path::{Path, PathBuf};
-
-	use rustc_hash::FxHashMap;
-
-	use super::*;
-	use crate::diagnostics::{SourceBuffer, render_diagnostics};
-	use loader::fs::FileProvider;
-	use loader::{LoaderConfig, load_graph};
-
-	#[derive(Default)]
-	struct MemoryFs(FxHashMap<PathBuf, SourceBuffer>);
-
-	impl MemoryFs {
-		fn add(&mut self, path: &str, src: &str) {
-			self
-				.0
-				.insert(PathBuf::from(path), SourceBuffer::from_str(src));
-		}
-	}
-
-	impl FileProvider for MemoryFs {
-		fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
-			if self.0.contains_key(path) {
-				Ok(path.to_path_buf())
-			} else {
-				Err(io::Error::new(io::ErrorKind::NotFound, "not found"))
-			}
-		}
-
-		fn is_file(&self, path: &Path) -> bool {
-			self.0.contains_key(path)
-		}
-
-		fn read_source(&self, path: &Path) -> io::Result<SourceBuffer> {
-			self
-				.0
-				.get(path)
-				.cloned()
-				.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "not found"))
-		}
-	}
+	use std::path::Path;
+	use crate::diagnostics::{DiagBag, SourceMap};
+	use crate::sema::analyze_graph;
+	use crate::sema::loader::config::LoaderConfig;
+	use crate::sema::loader::module::ModuleGraph;
+	use crate::sema::loader::provider::memory::MemoryFileProvider;
 
 	#[test]
 	fn checks_module_path_calls_and_transitive_struct_access() {
-		let mut fs = MemoryFs::default();
+		let mut fs = MemoryFileProvider::default();
 		fs.add(
 			"/app/users/db.rix",
 			r#"
@@ -89,14 +57,13 @@ mod tests {
 
 		let mut sources = SourceMap::new();
 		let mut diag = DiagBag::new();
-		let graph = load_graph(
+		let graph = ModuleGraph::load(
 			Path::new("/app/main.rix"),
 			&LoaderConfig::default(),
 			&fs,
 			&mut sources,
 			&mut diag,
-		)
-		.expect("graph loads");
+		).expect("graph loads");
 		assert!(!diag.has_errors());
 
 		let checked = analyze_graph(&graph, &sources, &mut diag);
@@ -106,7 +73,7 @@ mod tests {
 
 	#[test]
 	fn rejects_private_module_calls_and_private_methods() {
-		let mut fs = MemoryFs::default();
+		let mut fs = MemoryFileProvider::default();
 		fs.add(
 			"/app/users/db.rix",
 			r#"
@@ -135,14 +102,13 @@ mod tests {
 
 		let mut sources = SourceMap::new();
 		let mut diag = DiagBag::new();
-		let graph = load_graph(
+		let graph = ModuleGraph::load(
 			Path::new("/app/main.rix"),
 			&LoaderConfig::default(),
 			&fs,
 			&mut sources,
 			&mut diag,
-		)
-		.expect("graph loads");
+		).expect("graph loads");
 
 		let _ = analyze_graph(&graph, &sources, &mut diag);
 		assert_eq!(diag.error_count(), 3);
@@ -165,7 +131,7 @@ mod tests {
 
 	#[test]
 	fn enforces_definite_returns_and_warns_on_unreachable_code() {
-		let mut fs = MemoryFs::default();
+		let mut fs = MemoryFileProvider::default();
 		fs.add(
 			"/app/main.rix",
 			r#"
@@ -204,14 +170,13 @@ mod tests {
 
 		let mut sources = SourceMap::new();
 		let mut diag = DiagBag::new();
-		let graph = load_graph(
+		let graph = ModuleGraph::load(
 			Path::new("/app/main.rix"),
 			&LoaderConfig::default(),
 			&fs,
 			&mut sources,
 			&mut diag,
-		)
-		.expect("graph loads");
+		).expect("graph loads");
 
 		let _ = analyze_graph(&graph, &sources, &mut diag);
 		assert_eq!(diag.error_count(), 2);
