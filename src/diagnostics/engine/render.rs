@@ -2,8 +2,8 @@ use std::convert::Infallible;
 use std::fmt::{self, Display};
 use std::sync::Arc;
 
-use crate::diagnostics::bag::{Diagnostic, Severity};
-use crate::diagnostics::source::{FileId, SourceBuffer, SourceMap};
+use crate::diagnostics::engine::bag::{Diagnostic, Severity};
+use crate::diagnostics::engine::source::{FileId, SourceBuffer, SourceMap};
 use ariadne::{Cache, Color, Label, Report, ReportKind, Source};
 
 struct SourceMapCache<'a> {

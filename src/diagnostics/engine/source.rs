@@ -65,10 +65,10 @@ impl AsRef<str> for SourceBuffer {
 	}
 }
 
-pub(super) struct SourceEntry {
-	pub(super) name: Arc<str>,
-	pub(super) buffer: SourceBuffer,
-	pub(super) ariadne: ariadne::Source<SourceBuffer>,
+pub(in crate::diagnostics) struct SourceEntry {
+	pub(in crate::diagnostics) name: Arc<str>,
+	pub(in crate::diagnostics) buffer: SourceBuffer,
+	pub(in crate::diagnostics) ariadne: ariadne::Source<SourceBuffer>,
 }
 
 /// Registry of all source files loaded during a compilation session.
@@ -113,7 +113,7 @@ impl SourceMap {
 	}
 
 	#[inline]
-	pub(super) fn entry(&self, id: FileId) -> Option<&SourceEntry> {
+	pub(in crate::diagnostics) fn entry(&self, id: FileId) -> Option<&SourceEntry> {
 		self.entries.get(id)
 	}
 }

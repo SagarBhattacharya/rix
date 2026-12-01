@@ -1,4 +1,4 @@
-use crate::diagnostics::bag::Diagnostic;
+use crate::diagnostics::engine::bag::Diagnostic;
 use crate::parser::frontend::ast::Span;
 use thiserror::Error;
 

@@ -1,15 +1,11 @@
 #![allow(unused_imports)]
 
-mod bag;
-mod load;
-mod parse;
-mod render;
-mod semantic;
-mod source;
+pub mod errors;
+pub mod engine;
 
-pub use bag::{DiagBag, Diagnostic, Severity, SubLabel};
-pub use load::LoadError;
-pub use parse::ParseError;
-pub use render::render_diagnostics;
-pub use semantic::SemaError;
-pub use source::{FileId, SourceBuffer, SourceMap};
+pub use engine::bag::{DiagBag, Diagnostic, Severity, SubLabel};
+pub use engine::render::render_diagnostics;
+pub use engine::source::{FileId, SourceBuffer, SourceMap};
+pub use errors::load_errors::LoadError;
+pub use errors::parse_errors::ParseError;
+pub use errors::sema_errors::SemaError;

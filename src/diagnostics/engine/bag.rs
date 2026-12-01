@@ -1,4 +1,4 @@
-use crate::diagnostics::source::FileId;
+use crate::diagnostics::engine::source::FileId;
 use crate::parser::frontend::ast::Span;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
